@@ -153,7 +153,9 @@ async function pianoStatus(request, env) {
   if (pred.status !== 'succeeded') {
     const m = String(pred.logs || '').match(/(\d{1,3})\s*%/g);
     const pct = m ? Math.min(99, parseInt(m[m.length - 1], 10)) : null;
-    return json({ status: pred.status, pct });
+    const f = String(pred.logs || '').match(/(\d+)\s*\/\s*(\d+)\s*\[/g);   /* tqdm "3/7 [" : sections done of all */
+    const nt = f ? f[f.length - 1].match(/(\d+)\s*\/\s*(\d+)/) : null;
+    return json({ status: pred.status, pct, n: nt ? +nt[1] : null, total: nt ? +nt[2] : null });
   }
   const urls = collectUrls(pred.output);
   urls.sort((a, b) => (/\.midi?(\?|$)/i.test(b) ? 1 : 0) - (/\.midi?(\?|$)/i.test(a) ? 1 : 0));

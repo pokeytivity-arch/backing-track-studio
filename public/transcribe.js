@@ -16,20 +16,23 @@ const isBlack=p=>[1,3,6,8,10].includes(((p%12)+12)%12);
 
 /* ---------- the "working" panel ---------- */
 const STAGES=[['Listening',['Hearing every note…','Taking in the whole recording…']],['Analyzing',['Separating the melody from the harmony…','Tracking each key and the sustain…','Finding where every note begins…']],['Transcribing',['Writing down each note…','Placing every note in time…','Getting the lengths right…']],['Cross-checking',['Weeding out stray notes…','Checking the notes against the recording…','Tidying the high notes…']]];
-let wk={on:false,i:0,pct:0,tick:null,n:0};
+let wk={on:false,i:0,pct:0,tgt:0,tick:null,anim:null,n:0};
 function work(i,pct){
   let box=$('txWork');
   if(!box){ box=document.createElement('div'); box.id='txWork'; box.className='txwork'; const m=$('txMsg'); m.parentNode.insertBefore(box,m); }
-  if(!wk.on){ wk.on=true; box.hidden=false; box.innerHTML='<div class="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="wmain"><ol class="wst"></ol><div class="wbar"><b></b></div><div class="wline"><span class="wsub"></span><span class="wpct"></span></div></div>'; box.querySelector('.wst').innerHTML=STAGES.map(s=>'<li>'+s[0]+'</li>').join(''); wk.tick=setInterval(()=>{ wk.n++; paintWork(); },2200); }
-  wk.i=Math.max(wk.i,i); wk.pct=Math.max(wk.pct,Math.round(pct)); paintWork();
+  if(!wk.on){ wk.on=true; box.hidden=false; box.innerHTML='<div class="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="wmain"><ol class="wst"></ol><div class="wbar"><b></b></div><div class="wline"><span class="wsub"></span><span class="wpct"></span></div></div>'; box.querySelector('.wst').innerHTML=STAGES.map(s=>'<li>'+s[0]+'</li>').join(''); wk.tick=setInterval(()=>{ wk.n++; paintWork(); },2200);
+    /* the bar moves a little every tenth of a second toward where the work really is: no jumps, never ahead of it */
+    wk.anim=setInterval(()=>{ const d=wk.tgt-wk.pct; if(d<=0) return; wk.pct=Math.min(wk.tgt,wk.pct+Math.max(0.12,d*0.09)); paintWork(); },100); }
+  wk.i=Math.max(wk.i,i); wk.tgt=Math.max(wk.tgt,Math.min(100,pct)); paintWork();
 }
 function paintWork(){
   const box=$('txWork'); if(!box||!wk.on) return;
   box.querySelectorAll('.wst li').forEach((li,k)=>{ li.className=k<wk.i?'wdone':k===wk.i?'wnow':''; });
   const subs=STAGES[wk.i][1]; box.querySelector('.wsub').textContent=subs[wk.n%subs.length];
-  box.querySelector('.wpct').textContent=wk.pct+'%'; box.querySelector('.wbar b').style.width=wk.pct+'%';
+  const sh=Math.floor(wk.pct); box.querySelector('.wpct').textContent=sh+'%'; box.querySelector('.wbar b').style.width=wk.pct.toFixed(2)+'%'; if(wk.note) box.querySelector('.wsub').textContent=wk.note;
 }
-function workEnd(){ if(wk.tick) clearInterval(wk.tick); wk={on:false,i:0,pct:0,tick:null,n:0}; const b=$('txWork'); if(b){ b.hidden=true; b.innerHTML=''; } }
+function workNote(t){ wk.note=t||''; paintWork(); }
+function workEnd(){ if(wk.tick) clearInterval(wk.tick); if(wk.anim) clearInterval(wk.anim); wk={on:false,i:0,pct:0,tgt:0,tick:null,anim:null,n:0}; const b=$('txWork'); if(b){ b.hidden=true; b.innerHTML=''; } }
 
 function say(t,err){ const e=$('txMsg'); if(e){ e.textContent=t||''; e.style.color=err?'var(--danger)':''; } }
 
@@ -124,9 +127,9 @@ function cleanup(notes,s){
 function resample(mono,ratio){ // ratio>1: faster and higher; the model sees the same music shifted by 12*log2(ratio) semitones
   const n=Math.floor(mono.length/ratio), out=new Float32Array(n); for(let i=0;i<n;i++){ const x=i*ratio, i0=x|0, f=x-i0, a=mono[i0], b=mono[Math.min(i0+1,mono.length-1)]; out[i]=a+(b-a)*f; } return out;
 }
-async function runPass(bp,audio,label){
+async function runPass(bp,audio,label,onP){
   const frames=[],onsets=[],contours=[]; say('Listening… '+label+' 0%');
-  await bp.evaluateModel(audio,(f,o,c)=>{ for(const x of f) frames.push(Float32Array.from(x)); for(const x of o) onsets.push(Float32Array.from(x)); for(const x of c) contours.push(x); },p=>say('Listening… '+label+' '+Math.round(p*100)+'%'));
+  await bp.evaluateModel(audio,(f,o,c)=>{ for(const x of f) frames.push(Float32Array.from(x)); for(const x of o) onsets.push(Float32Array.from(x)); for(const x of c) contours.push(x); },p=>{ if(onP) onP(p); else say('Listening… '+label+' '+Math.round(p*100)+'%'); });
   return {frames,onsets,contours};
 }
 function fuse(base,others){
@@ -178,23 +181,49 @@ function parseMidi(ab){
   notes.sort((x,y)=>x.t-y.t||x.p-y.p); return notes.filter(n=>n.p>=21&&n.p<=108);
 }
 async function proTranscribe(buf,onProg){
-  const t0=Date.now(), est=40+Math.min(buf.duration,MAX_SEC)*0.6;
-  onProg(2,'Sending the recording…');
-  const wav=await wav16k(buf);
+  /* the true stages, each with its own share of the bar:
+     preparing 0–3 · sending (real bytes) 3–15 · handing over 15–20 · waking the model 20–28 · the model at work 28–97 (its own count) · reading the notes 97–100 */
+  const dur=Math.min(buf.duration,MAX_SEC); let R=0.5; try{ R=+localStorage.getItem('tx-rate')||0.5; }catch(_){}
+  const ease=(a,b,t,tau)=>a+(b-a)*(1-Math.exp(-t/tau));
+  let tgt=0, note='Preparing the recording…', tk=null; const go=(p,n)=>{ tgt=Math.max(tgt,p); if(n) note=n; onProg(tgt,note); };
+  go(1,'Preparing the recording…');
+  const wav=await wav16k(buf); go(3);
   const fail=async r=>{ let j={}; try{ j=await r.json(); }catch(_){} const err=new Error(j.error||('status '+r.status)); err.code=j.error; err.up=j.status; err.detail=j.detail; return err; };
-  const r=await fetch('/api/transcribe',{method:'POST',headers:{'content-type':'audio/wav'},body:wav});
-  if(!r.ok) throw await fail(r);
-  const {id}=await r.json(); if(!id) throw Object.assign(new Error('no id'),{code:'no_id'});
-  for(let i=0;i<150;i++){
-    await new Promise(res=>setTimeout(res,2500));
-    const q=await fetch('/api/transcribe?id='+encodeURIComponent(id));
-    if(!q.ok) throw await fail(q);
-    if((q.headers.get('content-type')||'').includes('midi')){ onProg(100,'Reading the notes…'); return parseMidi(await q.arrayBuffer()); }
-    const j=await q.json(), el=(Date.now()-t0)/1000;
-    if(j.status==='starting') onProg(Math.min(12,4+el/10),'Waking the piano model (first run can take a few minutes)…');
-    else { const pct=j.pct!=null?j.pct:Math.round(15+80*(1-Math.exp(-el/est))); onProg(Math.max(15,Math.min(97,pct)),'Listening to the piano…'); }
-  }
-  throw Object.assign(new Error('timeout'),{code:'timeout'});
+  /* sending: the bar follows the bytes as they leave */
+  const sent=await new Promise((res,rej)=>{ const x=new XMLHttpRequest(); x.open('POST','/api/transcribe'); x.setRequestHeader('content-type','audio/wav'); x.responseType='text';
+    const mb=(wav.size||wav.byteLength||0)/1048576;
+    x.upload.onprogress=e=>{ if(e.lengthComputable) go(3+12*e.loaded/e.total,'Sending the recording… '+(e.loaded/1048576).toFixed(1)+' of '+(e.total/1048576).toFixed(1)+' MB'); };
+    let t1=0; x.upload.onload=()=>{ t1=Date.now(); go(15,'Handing it to the piano model…'); tk=setInterval(()=>go(ease(15,19.5,(Date.now()-t1)/1000,5)),250); };
+    x.onload=()=>{ if(tk){ clearInterval(tk); tk=null; } res({ok:x.status>=200&&x.status<300,status:x.status,json:async()=>JSON.parse(x.responseText||'{}')}); };
+    x.onerror=()=>{ if(tk){ clearInterval(tk); tk=null; } rej(Object.assign(new Error('network'),{code:'network'})); }; x.send(wav); });
+  if(!sent.ok) throw await fail(sent);
+  const {id}=await sent.json(); if(!id) throw Object.assign(new Error('no id'),{code:'no_id'});
+  go(20,'Waking the piano model…');
+  const t0=Date.now(); let tStart=0, last=null, rate=0, phase='starting', sec='';
+  const map=p=>28+69*p/100;
+  tk=setInterval(()=>{ const now=Date.now();
+    if(phase==='starting') go(ease(20,27.5,(now-t0)/1000,40));
+    else if(phase==='processing'){
+      const el=(now-tStart)/1000, guess=Math.min(50,100*el/Math.max(8,R*dur));          /* from how long this kind of work took before */
+      let p=guess;
+      if(last){ const r=rate||(last.p/Math.max(1,(last.t-tStart)/1000)); p=Math.min(last.p+r*(now-last.t)/1000, last.p+Math.max(4,r*6)); p=Math.max(p,last.p); }
+      go(map(Math.min(96,p)),'Listening to the piano…'+sec); } },250);
+  try{
+    for(let i=0;i<400;i++){
+      await new Promise(res=>setTimeout(res,1500));
+      const q=await fetch('/api/transcribe?id='+encodeURIComponent(id));
+      if(!q.ok) throw await fail(q);
+      if((q.headers.get('content-type')||'').includes('midi')){
+        if(tStart&&dur>2){ try{ localStorage.setItem('tx-rate',String(Math.max(0.05,Math.min(5,((Date.now()-tStart)/1000)/dur)))); }catch(_){} }
+        clearInterval(tk); tk=null; go(97,'Reading the notes…'); const ab=await q.arrayBuffer(); go(100); return parseMidi(ab); }
+      const j=await q.json();
+      if(j.status==='starting') { phase='starting'; continue; }
+      if(phase!=='processing'){ phase='processing'; tStart=Date.now(); go(28,'Listening to the piano…'); }
+      if(j.n!=null&&j.total) sec=' section '+Math.min(j.n+1,j.total)+' of '+j.total;
+      if(j.pct!=null){ const now=Date.now(); if(last&&j.pct>last.p){ const r=(j.pct-last.p)/Math.max(0.5,(now-last.t)/1000); rate=rate?rate*0.5+r*0.5:r; } if(!last||j.pct>last.p) last={p:j.pct,t:now}; go(map(j.pct)); }
+    }
+    throw Object.assign(new Error('timeout'),{code:'timeout'});
+  } finally { if(tk) clearInterval(tk); }
 }
 
 /* Videos and unusual files: if the browser will not decode the file directly, play it silently and record its sound as it plays. */
@@ -225,20 +254,21 @@ async function transcribeBlob(blob,title){
     if(!$('txPro')||$('txPro').checked){
       try{
         work(0,2);
-        const pn=await proTranscribe(buf,(p,m)=>{ work(p<12?0:p<50?1:2,p); });
-        work(3,98); await new Promise(r=>setTimeout(r,900));
+        const pn=await proTranscribe(buf,(p,m)=>{ work(p<28?0:p<60?1:p<97?2:3,p); workNote(m); });
+        work(3,100); await new Promise(r=>setTimeout(r,500));
         if(pn.length>3){ S.raw=null; const pv=addPeaks(pn,buf), cl=cleanupPro(pv,sensVal()); await showResult({blob,notes:cl,dur:buf.duration,title,long,fresh:true,pro:true}); S.baseNotes=pv; saveItem({blob,notes:cl,dur:buf.duration,title:title||'Recording',pro:true}); return; }
       }catch(e){ console.log('piano model unavailable',e); const why=!e||!e.code?'could not be reached':e.code==='daily_limit'?'has reached today\'s limit on this device':e.code==='access'?'needs the access code':e.code==='not_configured'?'is not switched on yet (no token on the server)':e.up===401||e.up===403?'refused the token (check REPLICATE_API_TOKEN)':e.up===402?'needs billing: add a card and credit in Replicate':e.up===429?'is busy or rate-limited, try again in a minute':'failed ('+e.code+(e.up?' '+e.up:'')+(e.detail?': '+String(e.detail).slice(0,120):'')+')'; proWhy='The piano model '+why+'.'; say(proWhy+' Using the built-in note finder instead…',true); await new Promise(r=>setTimeout(r,1500)); }
       S.pro=false;
     }
-    work(0,3);
-    const bp=await getModel();
+    workNote(''); work(0,3);
+    const bp=await getModel(); work(0,6);
     const mono=await toMono22k(buf); work(1,10);
     const careful=!!$('txCareful')&&$('txCareful').checked, passes=careful?[0,0.3,-0.3]:[0];
-    let base; try{ base=await runPass(bp,mono,careful?'pass 1 of '+passes.length:''); }catch(e){ if(/shader|webgl|context/i.test(String(e&&e.message))){ say('Your graphics card rejected the note finder. Switching to a slower safe mode…'); useSafeMode(); const bp2=await getModel(); base=await runPass(bp2,mono,''); } else throw e; }
+    const PP=k=>p=>{ const v=10+68*(k+p)/passes.length; work(v<40?1:2,v); workNote('Listening'+(passes.length>1?' (pass '+(k+1)+' of '+passes.length+')':'')+'… '+Math.round(p*100)+'%'); };
+    let base; try{ base=await runPass(bp,mono,careful?'pass 1 of '+passes.length:'',PP(0)); }catch(e){ if(/shader|webgl|context/i.test(String(e&&e.message))){ say('Your graphics card rejected the note finder. Switching to a slower safe mode…'); useSafeMode(); const bp2=await getModel(); base=await runPass(bp2,mono,''); } else throw e; }
     let raw=base;
-    if(careful){ const others=[]; for(let k=1;k<passes.length;k++){ const ratio=Math.pow(2,passes[k]/12), r=await runPass(bp,resample(mono,ratio),'pass '+(k+1)+' of '+passes.length); others.push({r,ratio}); } say('Comparing the passes…'); raw=fuse(base,others); }
-    work(2,80); S.raw=raw; S.sens=sensVal(); const notes=extract(S.raw,S.sens); work(3,96);
+    if(careful){ const others=[]; for(let k=1;k<passes.length;k++){ const ratio=Math.pow(2,passes[k]/12), r=await runPass(bp,resample(mono,ratio),'pass '+(k+1)+' of '+passes.length,PP(k)); others.push({r,ratio}); } say('Comparing the passes…'); raw=fuse(base,others); }
+    work(3,80); workNote('Writing down each note…'); await new Promise(r=>setTimeout(r,30)); S.raw=raw; S.sens=sensVal(); const notes=extract(S.raw,S.sens); work(3,100); await new Promise(r=>setTimeout(r,400));
     await showResult({blob,notes,dur:buf.duration,title,long,fresh:true,pro:false});
     saveItem({blob,notes,dur:buf.duration,title:title||'Recording'});
   }catch(e){ say(e&&e.message?e.message:'Something went wrong while reading the audio.',true); }
