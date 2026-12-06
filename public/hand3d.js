@@ -32,21 +32,6 @@ function mkRenderer() {
 }
 
 const TONEM = [[1.1, 1.13, 1.16], [1, 1, 1], [.84, .74, .64], [.6, .47, .38], [.4, .3, .24]];
-/* colour-tip hands: a soft white hand, each fingertip in its finger's colour (1 thumb blue, 2 yellow, 3 pink, 4 green, 5 purple) */
-export const TIP = ['#4c7cf0', '#f2c14e', '#ec4f7a', '#5cd46e', '#9a63ee'];
-const TIPS_TONE = 5;
-function tipColours(root, rest) {
-  const tc = TIP.map(c => new THREE.Color(c)), base = new THREE.Color(.94, .94, .955), v = new THREE.Vector3();
-  const seg = {}; FINGERS.forEach((f, i) => { const d = f === 'thumb' ? 'thumb-phalanx-distal' : f + '-phalanx-distal'; seg[f] = { i, D: rest[d].p, T: rest[f === 'thumb' ? 'thumb-tip' : f + '-tip'].p }; });
-  const fingerOf = n => FINGERS.find(f => n.startsWith(f === 'thumb' ? 'thumb-' : f + '-'));
-  root.traverse(o => { if (!o.isSkinnedMesh) return; const g = o.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, N = pos.count, col = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); let bw = 0, bn = '';
-      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; bn = o.skeleton.bones[si.getComponent(i, k)].name; } }
-      let a = 0; const f = fingerOf(bn);
-      if (f && /distal|tip/.test(bn)) { const S = seg[f], dir = S.T.clone().sub(S.D), t = v.clone().sub(S.D).dot(dir) / dir.lengthSq(); a = Math.min(1, Math.max(0, (t - .02) / .22)); a = a * a * (3 - 2 * a); }
-      const c = a ? base.clone().lerp(tc[seg[f].i], a) : base; col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); });
-}
 let SKIN = null, tone = 1;
 function skinMaterial() {
   return new THREE.MeshStandardMaterial({ color: new THREE.Color(1, 1, 1), roughness: 0.62, metalness: 0, transparent: true, alphaTest: 0.02, depthWrite: true, side: THREE.DoubleSide });
@@ -114,7 +99,6 @@ function rig(gl, side) {
   /* the back of the hand is the side away from the thumb's bend; check against the palm side using the thumb tip, which sits below the palm */
   const thumbSide = P('thumb-tip').clone().sub(mcpC); if (thumbSide.dot(n) > 0) n.negate();
   if (SKIN && SKIN[side]) photoUV(root, bones, rest, SKIN[side], n, fwd, lat, mat, side);
-  tipColours(root, rest);
   const anchor = P('middle-finger-phalanx-proximal').clone().add(P('ring-finger-phalanx-proximal')).multiplyScalar(.5);
   return { root, bones, rest, mat, n, fwd, lat, anchor };
 }
@@ -309,12 +293,7 @@ export function resize(g) {
   const sc = key.shadow.camera; sc.left = -g.W * .7; sc.right = g.W * .7; sc.top = H; sc.bottom = -H; sc.near = 1; sc.far = g.kw * 80; sc.updateProjectionMatrix();
 }
 
-export function setSkin(i) { tone = i; const tips = i === TIPS_TONE, m = TONEM[i] || TONEM[1];
-  Object.values(hands).forEach(h => { if (h.tex === undefined) h.tex = h.mat.map;
-    if (tips !== !!h.tips) { h.tips = tips; h.mat.map = tips ? null : h.tex; h.mat.vertexColors = tips; h.mat.roughness = tips ? .78 : .62; h.mat.needsUpdate = true;
-      h.root.traverse(o => { if (o.isMesh) { if (o.__dm === undefined) o.__dm = o.customDepthMaterial; o.customDepthMaterial = tips ? undefined : o.__dm; } }); }
-    if (tips) { h.mat.color.setRGB(1, 1, 1); h.armMat.color.set('#e9e9ee'); return; }
-    h.mat.color.setRGB(m[0], m[1], m[2]); h.armMat.color.set(SKIN[h.side].arm).multiply(new THREE.Color(m[0], m[1], m[2])); }); }
+export function setSkin(i) { tone = i; const m = TONEM[i] || TONEM[1]; Object.values(hands).forEach(h => { h.mat.color.setRGB(m[0], m[1], m[2]); h.armMat.color.set(SKIN[h.side].arm).multiply(new THREE.Color(m[0], m[1], m[2])); }); }
 export function show(b) { if (canvas) canvas.style.display = b ? 'block' : 'none'; }
 
 /* d: { side, on, ax, ay, az (knuckle anchor), th (wrist turn), tips: [[x, y, height] x5] } in screen px */

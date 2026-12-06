@@ -9,11 +9,9 @@ const TONES=[
   {n:'Light brown',s:'#e5b68e',d:'#c48d63',e:'#a8744c'},
   {n:'Tan',s:'#c98f5f',d:'#a66d42',e:'#8a5733'},
   {n:'Brown',s:'#8d5a38',d:'#6c3f22',e:'#55301a'},
-  {n:'Deep brown',s:'#5b3822',d:'#41240f',e:'#2e1809'},
-  {n:'Colour tips',s:'#eeeef2',d:'#cfcfd8',e:'#b6b6c2',tips:1}];
-const TIPC=['#4c7cf0','#f2c14e','#ec4f7a','#5cd46e','#9a63ee'];   /* finger 1–5 */
-const SKINM=[ '1.06 0 0 0 .03  0 1.09 0 0 .04  0 0 1.12 0 .05  0 0 0 1 0', '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0', '.84 0 0 0 0  0 .74 0 0 0  0 0 .64 0 0  0 0 0 1 0', '.6 0 0 0 0  0 .47 0 0 0  0 0 .38 0 0  0 0 0 1 0', '.4 0 0 0 0  0 .3 0 0 0  0 0 .24 0 0  0 0 0 1 0', '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0' ]; let skinM=null;
-let skin=5; try{ if(!localStorage.getItem('ps-skin2')){ localStorage.setItem('ps-skin2','1'); localStorage.setItem('ps-skin','5'); } const r=localStorage.getItem('ps-skin'), v=r===null?-1:+r; if(v>=0&&v<TONES.length) skin=v; }catch(_){}
+  {n:'Deep brown',s:'#5b3822',d:'#41240f',e:'#2e1809'}];
+const SKINM=[ '1.06 0 0 0 .03  0 1.09 0 0 .04  0 0 1.12 0 .05  0 0 0 1 0', '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0', '.84 0 0 0 0  0 .74 0 0 0  0 0 .64 0 0  0 0 0 1 0', '.6 0 0 0 0  0 .47 0 0 0  0 0 .38 0 0  0 0 0 1 0', '.4 0 0 0 0  0 .3 0 0 0  0 0 .24 0 0  0 0 0 1 0' ]; let skinM=null;
+let skin=1; try{ const r=localStorage.getItem('ps-skin'), v=r===null?-1:+r; if(v>=0&&v<TONES.length) skin=v; }catch(_){}
 const LMAX=[1.6,2.0,2.2,2.0,1.55];       /* reach from the knuckle to the fingertip, in key widths, when the finger is playing (a resting finger is curled, so it looks shorter from above) */
 const KY=[0,-.08,.08,-.08,-.3];                 /* knuckle arch: the middle knuckle sits furthest forward, the little finger's furthest back */            /* finger lengths in key widths, thumb first */
 const SLOT=[-2.5,-1.5,-0.5,0.5,1.5];           /* where each finger sits over the keys (right hand; the left hand is mirrored) */
@@ -29,7 +27,7 @@ let real=mode!=='drawn';
 /* 3D hands (hand3d.js): loaded only when chosen */
 let P3=null, p3skin=null;
 function g3(){ return {W:geo.W,kw:geo.kw,KH:geo.kbH,HP:geo.HP}; }
-function load3d(){ if(P3||!host) return; import('./hand3d.js?v=28').then(m=>m.init(host._hw).then(()=>{ P3=m; m.resize(g3()); m.show(mode==='3d'); window.addEventListener('ps3d-tex',()=>{ last=0; if(!raf) raf=requestAnimationFrame(tick); }); last=0; if(!raf) raf=requestAnimationFrame(tick); })).catch(e=>{ console.warn('3D hands unavailable',e); if(mode==='3d'){ mode='real'; real=true; } }); }
+function load3d(){ if(P3||!host) return; import('./hand3d.js?v=26').then(m=>m.init(host._hw).then(()=>{ P3=m; m.resize(g3()); m.show(mode==='3d'); window.addEventListener('ps3d-tex',()=>{ last=0; if(!raf) raf=requestAnimationFrame(tick); }); last=0; if(!raf) raf=requestAnimationFrame(tick); })).catch(e=>{ console.warn('3D hands unavailable',e); if(mode==='3d'){ mode='real'; real=true; } }); }
 /* chords: a hand of its own, separate from the scale hand. Every chord finger lands on its key (black keys near their front end, and when
    the chord uses black keys the white-key fingers play further in, between them), the fingers the chord doesn't use wait just above
    their keys, the knuckles sit across the chord and the hand sits back just far enough that every finger reaches down onto its key. */
@@ -124,7 +122,7 @@ function mount(h0){
   btn=document.createElement('button'); btn.type='button'; btn.style.cssText='min-height:20px;height:20px;padding:0 9px;border-radius:999px;border:1.5px solid #3a4a74;background:#0c1426;color:#eef2ff;font:700 12px system-ui,sans-serif;cursor:pointer';
   btn.onclick=()=>{ on=!on; try{ localStorage.setItem('ps-hands',on?'1':'0'); }catch(_){} if(onChange) onChange(); };
   sw=document.createElement('span'); sw.setAttribute('role','group'); sw.setAttribute('aria-label','Skin tone'); sw.style.cssText='display:flex;gap:5px';
-  TONES.forEach((t,i)=>{ const b=document.createElement('button'); b.type='button'; b.title=t.n+' skin'; b.setAttribute('aria-label',t.n+' skin tone'); b.style.cssText='width:18px;height:18px;min-height:18px;padding:0;border-radius:50%;border:2px solid '+(i===skin?'#fff':'rgba(255,255,255,.25)')+';background:'+(t.tips?'conic-gradient('+TIPC.concat(TIPC[0]).join(',')+')':t.s)+';cursor:pointer'; b.onclick=()=>{ skin=i; try{ localStorage.setItem('ps-skin',String(i)); }catch(_){} [...sw.children].forEach((x,j)=>{ x.style.borderColor=j===i?'#fff':'rgba(255,255,255,.25)'; }); if(!raf){ last=0; raf=requestAnimationFrame(tick); } if(onChange) onChange(); }; sw.appendChild(b); });
+  TONES.forEach((t,i)=>{ const b=document.createElement('button'); b.type='button'; b.title=t.n+' skin'; b.setAttribute('aria-label',t.n+' skin tone'); b.style.cssText='width:18px;height:18px;min-height:18px;padding:0;border-radius:50%;border:2px solid '+(i===skin?'#fff':'rgba(255,255,255,.25)')+';background:'+t.s+';cursor:pointer'; b.onclick=()=>{ skin=i; try{ localStorage.setItem('ps-skin',String(i)); }catch(_){} [...sw.children].forEach((x,j)=>{ x.style.borderColor=j===i?'#fff':'rgba(255,255,255,.25)'; }); if(!raf){ last=0; raf=requestAnimationFrame(tick); } }; sw.appendChild(b); });
   const rb=document.createElement('button'); rb.type='button'; rb.style.cssText=btn.style.cssText; const LBL={real:'Realistic','3d':'3D',drawn:'Drawn'}, NX={real:'3d','3d':'drawn',drawn:'real'}; const rl=()=>{ rb.textContent=LBL[mode]; rb.title='Switch to '+LBL[NX[mode]]+' hands'; }; rl();
   rb.onclick=()=>{ mode=NX[mode]; real=mode!=='drawn'; if(mode==='3d') load3d(); try{ localStorage.setItem('ps-hmode',mode); localStorage.setItem('ps-hreal',real?'1':'0'); }catch(_){} rl(); kick(); };
   ctrl.append(sw,btn); void rb; host.appendChild(ctrl);
@@ -343,5 +341,5 @@ function thumbsUp(ms){ if(mode!=='3d'||!P3) return; const end=performance.now()+
 function crack(){ if(mode!=='3d'||!P3) return; const t0=performance.now(); window.__crack=t0; const loop=()=>{ last=0; if(!raf) raf=requestAnimationFrame(tick); if(performance.now()<t0+2550) setTimeout(loop,30); }; loop(); }
 /* Play: stop any thumbs up or knuckle crack at once and go back to the keys */
 function abort(){ window.__thumbsUp=0; window.__crack=0; last=0; if(mode==='3d'&&P3&&!raf) raf=requestAnimationFrame(tick); }
-window.PSHANDS={lead,pause,sync,thumbsUp,crack,abort,tones:TONES,isOn:()=>on,tipColours:()=>on&&TONES[skin]&&TONES[skin].tips?TIPC:null,dbg:()=>P3&&P3.dbg&&P3.dbg()};
+window.PSHANDS={lead,pause,sync,thumbsUp,crack,abort,tones:TONES,isOn:()=>on,dbg:()=>P3&&P3.dbg&&P3.dbg()};
 })();
