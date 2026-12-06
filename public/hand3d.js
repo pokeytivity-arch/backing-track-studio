@@ -96,9 +96,7 @@ function rig(gl, side) {
     let parent = wrist; names.forEach(n => { parent.attach(bones[n]); parent = bones[n]; });
   });
   /* this model's thumb is short for a pianist's reach: lengthen its three bones a little */
-  ['thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'].forEach(n => bones[n].position.multiplyScalar(1.22));
-  /* long, slender fingers (the look he chose): each finger joint a little further from the last */
-  ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'].forEach(f => ['-phalanx-intermediate', '-phalanx-distal', '-tip'].forEach(j => bones[f + j].position.multiplyScalar(1.17)));
+  ['thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'].forEach(n => bones[n].position.multiplyScalar(1.16));
   root.updateMatrixWorld(true);
   /* rest pose in the gltf root's space */
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), rest = {};
@@ -302,8 +300,6 @@ export const isReady = () => ready, isFailed = () => failed;
 let lastSz = '';
 export function resize(g) {
   G = g; if (!renderer) return;
-  if (ST.on) return stageResize(g);
-  canvas.style.top = '0px';
   const H = Math.round(g.HP + g.KH + g.kw * 7);
   const sz = [Math.round(g.W), H, g.kw.toFixed(3)].join(',');   /* resizing clears and reallocates the canvas: only do it when the size really changed */
   if (sz === lastSz) return; lastSz = sz; canvas.style.width = g.W + 'px'; canvas.style.height = H + 'px'; renderer.setSize(g.W, H, false);
@@ -313,7 +309,7 @@ export function resize(g) {
   const sc = key.shadow.camera; sc.left = -g.W * .7; sc.right = g.W * .7; sc.top = H; sc.bottom = -H; sc.near = 1; sc.far = g.kw * 80; sc.updateProjectionMatrix();
 }
 
-export function setSkin(i) { tone = i; const tips = i === TIPS_TONE, m = TONEM[i] || TONEM[1]; setToonSkin(tips, ['#f4d6bf', '#e5b68e', '#c98f5f', '#8d5a38', '#5b3822'][i] || '#e5b68e');
+export function setSkin(i) { tone = i; const tips = i === TIPS_TONE, m = TONEM[i] || TONEM[1];
   Object.values(hands).forEach(h => { if (h.tex === undefined) h.tex = h.mat.map;
     if (tips !== !!h.tips) { h.tips = tips; h.mat.map = tips ? null : h.tex; h.mat.vertexColors = tips; h.mat.roughness = tips ? .78 : .62; h.mat.needsUpdate = true;
       h.root.traverse(o => { if (o.isMesh) { if (o.__dm === undefined) o.__dm = o.customDepthMaterial; o.customDepthMaterial = tips ? undefined : o.__dm; } }); }
@@ -321,219 +317,19 @@ export function setSkin(i) { tone = i; const tips = i === TIPS_TONE, m = TONEM[i
     h.mat.color.setRGB(m[0], m[1], m[2]); h.armMat.color.set(SKIN[h.side].arm).multiply(new THREE.Color(m[0], m[1], m[2])); }); }
 export function show(b) { if (canvas) canvas.style.display = b ? 'block' : 'none'; }
 
-
-/* ---------- the new hand (from his Pianofy reference): a smooth, sculpted white hand with long slender fingers, each fingertip in its finger's colour.
-   Built here from rounded pieces, not the old model. Hand space is in metres: x across (towards the little finger), y up, z back towards the wrist;
-   the origin sits on the knuckle line between the middle and ring fingers. */
-const TOONS = {};
-const TOON_SKIN = new THREE.MeshStandardMaterial({ color: '#f1f1f3', roughness: .58, metalness: 0 });
-const TIPMAT = TIP.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .5 }));
-/* finger 2-5: knuckle across, knuckle back, joint lengths, thickness */
-const TF = [[-.029, .004, [.050, .030, .025], .0074], [-.0095, -.003, [.054, .034, .026], .0076], [.0095, .002, [.051, .032, .025], .0072], [.027, .011, [.041, .025, .022], .0064]];
-function capsule(r, len, mat) { const g = new THREE.CapsuleGeometry(r, Math.max(1e-4, len), 8, 20); g.rotateX(Math.PI / 2); g.translate(0, 0, -len / 2); const m = new THREE.Mesh(g, mat); m.castShadow = true; return m; }
-function tapered(r0, r1, len, mat) { /* a segment that narrows from r0 to r1, rounded at both ends */
-  const g = new THREE.Group(), c = new THREE.CylinderGeometry(r1, r0, len, 20, 1, true); c.rotateX(-Math.PI / 2); c.translate(0, 0, -len / 2);
-  const m = new THREE.Mesh(c, mat); m.castShadow = true; g.add(m);
-  const a = new THREE.Mesh(new THREE.SphereGeometry(r0, 20, 14), mat); a.castShadow = true; g.add(a);
-  const b = new THREE.Mesh(new THREE.SphereGeometry(r1, 20, 14), mat); b.position.z = -len; b.castShadow = true; g.add(b); return g; }
-function tipSeg(r0, r1, len, col) {
-  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .55, vertexColors: true }), g = new THREE.Group();
-  const paint = (geo, z0) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3), sk = new THREE.Color('#f1f1f3'), tc = new THREE.Color(col);
-    for (let i = 0; i < p.count; i++) { const z = p.getZ(i) + z0, t = Math.min(1, Math.max(0, (-z / len - .38) / .3)), e = t * t * (3 - 2 * t), q = sk.clone().lerp(tc, e); c[i * 3] = q.r; c[i * 3 + 1] = q.g; c[i * 3 + 2] = q.b; }
-    geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); };
-  const cy = new THREE.CylinderGeometry(r1, r0, len, 24, 8, true); cy.rotateX(-Math.PI / 2); cy.translate(0, 0, -len / 2); paint(cy, 0);
-  const a = new THREE.SphereGeometry(r0, 20, 14); paint(a, 0); const b = new THREE.SphereGeometry(r1, 24, 16); paint(b, -len);
-  [[cy, 0], [a, 0], [b, -len]].forEach(([geo, z]) => { const m = new THREE.Mesh(geo, mat); m.position.z = z; m.castShadow = true; g.add(m); });
-  g.userData.mat = mat; return g; }
-function mkToon(side) {
-  const sg = side === 'rh' ? 1 : -1, root = new THREE.Group(), M = TOON_SKIN; scene.add(root);
-  /* palm: a soft, slightly domed slab from the knuckles back to the wrist */
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 28), M); palm.scale.set(.039, .0135, .056); palm.position.set(sg * -.002, -.002, .047); palm.castShadow = true; root.add(palm);
-  const heel = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), M); heel.scale.set(.030, .014, .036); heel.position.set(sg * -.004, -.005, .082); heel.castShadow = true; root.add(heel);
-  /* knuckle ridge so the fingers grow out of the hand smoothly */
-  const ridge = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20), M); ridge.scale.set(.034, .009, .014); ridge.position.set(sg * -.001, .0005, .006); ridge.castShadow = true; root.add(ridge);
-  /* wrist and forearm, running back off the picture */
-  const arm = tapered(.022, .020, .26, M); arm.rotation.y = Math.PI; arm.position.set(sg * -.004, -.006, .088); root.add(arm);
-  const fingers = TF.map(([x, z, L, r], k) => {
-    const j = [0, 1, 2].map(() => new THREE.Group()); j[0].position.set(sg * x, 0, z); root.add(j[0]);
-    const rr = [r, r * .93, r * .86];
-    for (let q = 0; q < 2; q++) { const seg = tapered(rr[q], rr[q + 1], L[q], M); j[q].add(seg); j[q + 1].position.z = -L[q]; j[q].add(j[q + 1]); }
-    /* the last joint shades into its finger's colour at the tip */
-    const cap = tipSeg(rr[2], rr[2] * .92, L[2], TIP[k + 1]); j[2].add(cap);
-    return { j, L, cap, x: sg * x, z };
-  });
-  /* thumb: from the side of the palm, forward and in */
-  const tj = [0, 1, 2].map(() => new THREE.Group()), TL = [.042, .033, .028]; tj[0].position.set(sg * -.033, -.008, .046); root.add(tj[0]);
-  const trr = [.0098, .0086, .0080];
-  for (let q = 0; q < 2; q++) { const seg = tapered(trr[q], trr[q + 1], TL[q], M); tj[q].add(seg); tj[q + 1].position.z = -TL[q]; tj[q].add(tj[q + 1]); }
-  const tcap = tipSeg(trr[2], trr[2] * .94, TL[2], TIP[0]); tj[2].add(tcap);
-  return { side, sg, root, fingers, thumb: { j: tj, L: TL, x: sg * -.033, z: .046, y: -.008, cap: tcap }, sol: [], tsol: null };
-}
-/* 2D reach in a finger's own plane: knuckle bend m, and one curl c shared by the middle and end joints; returns forward and down distances */
-function reach(L, m, c) { const a2 = .12 + .78 * c, a3 = a2 * .62, A = [m, m + a2, m + a2 + a3]; let f = 0, d = 0; for (let q = 0; q < 3; q++) { f += L[q] * Math.cos(A[q]); d += L[q] * Math.sin(A[q]); } return [f, d, a2, a3]; }
-function solveFinger(L, fw, dn, prev) {
-  const cost = (m, c) => { const [f, d] = reach(L, m, c); return Math.abs(f - fw) + 1.3 * Math.abs(d - dn) + .004 * (Math.abs(m - (.18 + .3 * c)) + .4 * Math.abs(c - .5)); };
-  let bm = prev ? prev[0] : .25, bc = prev ? prev[1] : .5, be = cost(bm, bc);
-  for (let m = -.4; m <= 1.1001; m += .1) for (let c = 0; c <= 1.3001; c += .1) { const e = cost(m, c); if (e < be) { be = e; bm = m; bc = c; } }
-  for (const st of [.05, .025, .012]) for (const [a, b] of [[st, 0], [-st, 0], [0, st], [0, -st]]) { const e = cost(bm + a, bc + b); if (e < be && bc + b >= 0) { be = e; bm += a; bc += b; } }
-  return [bm, bc];
-}
-function poseToon(t, d, s) {
-  t.root.visible = true; t.root.scale.setScalar(s);
-  if (t.px == null) { t.px = d.ax; t.py = d.ay; t.pz = d.az; }
-  const k = .45; t.px += (d.ax - t.px) * k; t.py += (d.ay - t.py) * k; t.pz += (d.az - t.pz) * k;
-  t.root.position.set(t.px, t.py, t.pz); t.root.rotation.set(0, 0, 0); t.root.updateMatrixWorld(true);
-  const loc = (x, y, z) => t.root.worldToLocal(new THREE.Vector3(x, y, z));
-  const zmin = G.HP + G.kw * .25, pr = d.pr || [], drop = (t.py - s * .014) / s;
-  /* in a chord a finger with nothing to play rests in the hand's natural arch, just above the keys in front of it */
-  const rest = (x, z, L) => new THREE.Vector3(x, -drop, z - .8 * (L[0] + L[1] + L[2]));
-  t.fingers.forEach((F, k2) => { const i = k2 + 1, T = d.open && !pr[i] ? rest(F.x * 1.08, F.z, F.L) : loc(d.tips[i][0], d.tips[i][2], Math.max(zmin, d.tips[i][1]));
-    const dx = T.x - F.x, dz = T.z - F.z, dy = T.y, hz = Math.max(1e-4, Math.hypot(dx, dz));
-    const yaw = Math.max(-.3, Math.min(.3, Math.atan2(-dx, -dz)));
-    t.sol[i] = solveFinger(F.L, hz, -dy, t.sol[i]); const [m, c] = t.sol[i], [, , a2, a3] = reach(F.L, m, c);
-    F.j[0].rotation.set(-m, yaw, 0, 'YXZ'); F.j[1].rotation.set(-a2, 0, 0); F.j[2].rotation.set(-a3, 0, 0); });
-  /* thumb: turns towards its key and bends down onto it */
-  { const Th = t.thumb, T = d.open && !pr[0] ? rest(Th.x - t.sg * .006, Th.z - .01, Th.L) : loc(d.tips[0][0], d.tips[0][2], d.tips[0][1]), dx = T.x - Th.x, dz = T.z - Th.z, dy = T.y - Th.y, hz = Math.max(1e-4, Math.hypot(dx, dz));
-    const yaw = Math.atan2(-dx, -dz); t.tsol = solveFinger(Th.L, hz, -dy, t.tsol); const [m, c] = t.tsol, [, , a2, a3] = reach(Th.L, m, c);
-    Th.j[0].rotation.set(-m, yaw, -t.sg * .5, 'YXZ'); Th.j[1].rotation.set(-a2 * .8, 0, 0); Th.j[2].rotation.set(-a3 * .8, 0, 0); }
-}
-let toonTips = true, toonCol = '#f1f1f3';
-function toonPaint(t) { const caps = t.fingers.map(F => F.cap).concat([t.thumb.cap]); caps.forEach(c => { const m = c.userData.mat; if (toonTips) { m.vertexColors = true; m.color.set('#ffffff'); } else { m.vertexColors = false; m.color.set(toonCol); } m.needsUpdate = true; }); }
-export function setToonSkin(tips, col) { toonTips = tips; toonCol = tips ? '#f1f1f3' : col; TOON_SKIN.color.set(toonCol); Object.values(TOONS).forEach(toonPaint); }
-
 /* d: { side, on, ax, ay, az (knuckle anchor), th (wrist turn), tips: [[x, y, height] x5] } in screen px */
 export function pose(d) {
   const h = hands[d.side]; if (!h) return;
-  /* the new hand replaces the old model everywhere */
-  if (!TOONS[d.side]) { TOONS[d.side] = mkToon(d.side); toonPaint(TOONS[d.side]); }
-  const t = TOONS[d.side]; h.root.visible = false; h.arm.visible = false;
-  if (!d.on) { t.root.visible = false; return; }
-  h.home = { ax: d.ax, az: d.az };
-  if (d.tips) { poseToon(t, d, G.kw / (KEY_MM / 1000) * HAND_SIZE * (ST.on ? 1.3 : 1)); return; }
-  const cr = window.__crack, now = performance.now(), sc = G.kw / (KEY_MM / 1000) * HAND_SIZE * (ST.on ? 1.3 : 1);
+  const cr = window.__crack, now = performance.now(), sc = G.kw / (KEY_MM / 1000) * HAND_SIZE;
   if (cr && now - cr < 2400) {   /* knuckle crack: both hands show, even one that was resting */
     if (CR.t0 !== cr) { CR.t0 = cr; CR.pops = 0; const hs = Object.values(hands).filter(x => x.home); CR.cx = hs.length ? hs.reduce((a, x) => a + x.home.ax, 0) / hs.length : G.W / 2; CR.az = hs.length ? hs.reduce((a, x) => a + x.home.az, 0) / hs.length : G.HP + G.KH * .6; }
     h.root.visible = true; h.arm.visible = false; poseCrack(h, d.side, sc, now - cr); return; }
   h.root.visible = !!d.on; h.arm.visible = false; if (!d.on) return;
   h.home = { ax: d.ax, az: d.az };
-  if (window.__thumbsUp && performance.now() < window.__thumbsUp) { poseThumbs(h, d, G.kw / (KEY_MM / 1000) * HAND_SIZE * (ST.on ? 1.3 : 1)); return; }
-  h.lastD = { f: d.f, az: Math.round(d.az), az3: d.az3, ax: d.ax, tips: d.tips.map(t => t.map(v => Math.round(v))) }; if (ST.on && d.pr) poseStage(h, d, G.kw / (KEY_MM / 1000) * HAND_SIZE * 1.42); else poseHand(h, d, G.kw / (KEY_MM / 1000) * HAND_SIZE * (ST.on ? 1.3 : 1));
+  if (window.__thumbsUp && performance.now() < window.__thumbsUp) { poseThumbs(h, d, G.kw / (KEY_MM / 1000) * HAND_SIZE); return; }
+  h.lastD = { f: d.f, az: Math.round(d.az), az3: d.az3, ax: d.ax, tips: d.tips.map(t => t.map(v => Math.round(v))) }; poseHand(h, d, G.kw / (KEY_MM / 1000) * HAND_SIZE);
 }
-export function dbg() { return { st: hands.rh && hands.rh.dbgS, stl: hands.lh && hands.lh.dbgS, s: G && G.kw / (KEY_MM / 1000), t3: hands.rh && hands.rh.dbg3, t2: { rh: hands.rh && hands.rh.dbg2, lh: hands.lh && hands.lh.dbg2 }, rh: hands.rh && hands.rh.dbg, d: hands.rh && hands.rh.lastD, frames: nR }; }
+export function dbg() { return { t3: hands.rh && hands.rh.dbg3, t2: { rh: hands.rh && hands.rh.dbg2, lh: hands.lh && hands.lh.dbg2 }, rh: hands.rh && hands.rh.dbg, d: hands.rh && hands.rh.lastD, frames: nR }; }
 let nR = 0;
-export function render() { nR++; if (ready && canvas.style.display !== 'none') { if (ST.on) stageFrame(); renderer.render(scene, ST.on ? ST.cam : cam); } }
-
-/* ---------- the stage: a 3D keyboard seen from in front at an angle, the hands over it, and the notes coming towards the keys in the colour of the finger that plays them ----------
-   World units are the keyboard's own pixels: x across, z from the back of the keys (HP) to the front (HP+KH), y up from the white keys' surface. */
-const ST = { on: false, grp: null, keys: {}, lit: {}, notes: [], clock: null, pool: [], used: 0, L: null, cam: null, lane: 0, bot: 0 };
-export function stageOn() { return ST.on; }
-export function stage(on) {
-  if (!renderer || ST.on === !!on) return; ST.on = !!on;
-  if (ST.grp) ST.grp.visible = ST.on; plane.visible = !ST.on;
-  lastSz = ''; if (G) resize(G);
-}
-const KEYW = new THREE.MeshStandardMaterial({ color: '#f3f1ec', roughness: .55 }), KEYB = new THREE.MeshStandardMaterial({ color: '#16161a', roughness: .32, metalness: .1 });
-export function stageLayout(L) {
-  /* L: { keys: [{ m, x, w, b }], W, HP, KH, kw }: built once per keyboard size */
-  const sig = [L.W, L.KH, L.keys.length, L.keys[0] && L.keys[0].m].map(v => Math.round(v)).join(',');
-  if (ST.sig === sig) { if (ST.L && ST.L.lane !== L.lane) { ST.L.lane = L.lane; lastSz = ''; if (G) resize(G); } return; } ST.sig = sig; ST.L = L;
-  if (ST.grp) { scene.remove(ST.grp); ST.grp.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-  const g = ST.grp = new THREE.Group(); g.visible = ST.on; scene.add(g); ST.keys = {}; ST.pool = [];
-  const { HP, KH, kw } = L, th = kw * .9, bh = kw * .47;
-  L.keys.forEach(k => {
-    let m;
-    if (!k.b) { m = new THREE.Mesh(new THREE.BoxGeometry(k.w * .94, th, KH * .995), KEYW.clone()); m.position.set(k.x + k.w / 2, -th / 2, HP + KH / 2); }
-    else { const d = KH * .62; m = new THREE.Mesh(new THREE.BoxGeometry(k.w, bh + th * .3, d), KEYB.clone()); m.position.set(k.x + k.w / 2, (bh - th * .3) / 2, HP + d / 2); }
-    m.receiveShadow = true; m.castShadow = !!k.b; m.userData = { y0: m.position.y, b: k.b, c0: m.material.color.clone() }; g.add(m); ST.keys[k.m] = m; });
-  /* the lane the notes travel down, the pink line where they are played, and a faint line at every C */
-  const lane = KH * 3.2; ST.laneLen = lane;
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(L.W * 1.6, lane * 1.6), new THREE.MeshBasicMaterial({ color: '#151518' })); fl.rotation.x = -Math.PI / 2; fl.position.set(L.W / 2, -th * .6, HP - lane * .8); g.add(fl);
-  const ln = new THREE.Mesh(new THREE.BoxGeometry(L.W * 1.02, kw * .1, kw * .16), new THREE.MeshBasicMaterial({ color: '#ec4f7a' })); ln.position.set(L.W / 2, kw * .05, HP - kw * .1); g.add(ln);
-  L.keys.filter(k => !k.b && ((k.m % 12) + 12) % 12 === 0).forEach(k => { const q = new THREE.Mesh(new THREE.PlaneGeometry(1.2, lane), new THREE.MeshBasicMaterial({ color: '#2a2a30' })); q.rotation.x = -Math.PI / 2; q.position.set(k.x, -th * .55, HP - lane / 2); g.add(q); });
-  ST.noteMat = {}; lastSz = ''; if (G) resize(G);
-}
-export function stageLit(map) { ST.lit = map || {}; Object.entries(ST.keys).forEach(([m, k]) => { const c = ST.lit[m]; k.material.color.copy(c ? new THREE.Color(c) : k.userData.c0); k.position.y = k.userData.y0 - (c ? G.kw * .12 : 0); }); }
-export function stageNotes(list, clock) { ST.notes = list || []; ST.clock = clock || null; }
-function noteMesh(i) { if (!ST.pool[i]) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .5 })); m.castShadow = false; ST.grp.add(m); ST.pool[i] = m; } return ST.pool[i]; }
-/* the stage hand (Pianofy-like): the hand keeps one natural shape, fingers long and gently arched; each finger turns a little towards its key,
-   a finger that plays dips onto it, and the whole hand glides so the playing fingers land on their keys */
-function poseStage(h, d, s) {
-  const { rest, n, fwd, lat } = h, up = new THREE.Vector3(0, 1, 0), fw = new THREE.Vector3(0, 0, -1), rt = new THREE.Vector3(1, 0, 0);
-  const latW = d.side === 'rh' ? rt.clone() : rt.clone().negate();
-  const Mm = new THREE.Matrix4().makeBasis(lat, fwd, n), Mw = new THREE.Matrix4().makeBasis(latW, fw, up);
-  const Rq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(Mw, Mm.clone().transpose()));
-  /* tilt the palm down towards the keys a little, as a pianist's hand slopes from the wrist to the knuckles */
-  const tilt = new THREE.Quaternion().setFromAxisAngle(latW.clone().multiplyScalar(d.side === 'rh' ? 1 : -1), .1); Rq.premultiply(tilt);
-  h.root.quaternion.copy(Rq); h.root.scale.setScalar(s);
-  const a = h.anchor.clone().applyQuaternion(Rq).multiplyScalar(s);
-  if (h.sx == null) { h.sx = d.ax; h.sy = d.ay; h.sz = d.az; }
-  const toLocal = p => h.root.worldToLocal(p.clone());
-  const pr = d.pr || []; h.pp = h.pp || [0, 0, 0, 0, 0];
-  /* the hand glides to where practice puts its knuckles */
-  const k1 = .3; h.sx += (d.ax - h.sx) * k1; h.sy += (d.ay - h.sy) * k1; h.sz += (d.az - h.sz) * k1;
-  h.root.position.set(h.sx - a.x, h.sy - a.y, h.sz - a.z); h.root.updateMatrixWorld(true);
-  ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'].forEach((f, k) => {
-    const i = k + 1, names = [f + '-phalanx-proximal', f + '-phalanx-intermediate', f + '-phalanx-distal'], P0 = rest[names[0]].p, P3 = rest[f + '-tip'].p;
-    const TW = new THREE.Vector3(d.tips[i][0], d.tips[i][2], d.tips[i][1]), T = toLocal(TW), rel = T.clone().sub(P0); rel.sub(n.clone().multiplyScalar(rel.dot(n)));
-    const f0 = P3.clone().sub(P0); f0.sub(n.clone().multiplyScalar(f0.dot(n))); f0.normalize();
-    let yaw = Math.atan2(new THREE.Vector3().crossVectors(f0, rel).dot(n), f0.dot(rel)); yaw = Math.max(-.32, Math.min(.32, yaw));
-    h.pp[i] += ((pr[i] ? 1 : 0) - h.pp[i]) * .35;
-    const qy = new THREE.Quaternion().setFromAxisAngle(n, yaw), axis = new THREE.Vector3().crossVectors(n, f0).normalize();
-    const fl = ang => qy.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, ang));
-    /* one natural curl for the whole finger (knuckle, middle and end joints together): the curl that brings the fingertip nearest its key */
-    /* knuckle bend m and one natural curl c for the middle and end joints together: the pair that brings the fingertip onto its key, kept close to a relaxed arch */
-    const set = (m, c) => { const a1 = m + .1 * h.pp[i], a2 = .15 + .75 * c, a3 = a2 * .62; setChainWorld(h, [f + '-metacarpal'].concat(names), [rest[f + '-metacarpal'].q.clone(), fl(a1).multiply(rest[names[0]].q), fl(a1 + a2).multiply(rest[names[1]].q), fl(a1 + a2 + a3).multiply(rest[names[2]].q)]); };
-    const tip = new THREE.Vector3(), cost = (m, c) => { set(m, c); h.bones[f + '-metacarpal'].updateMatrixWorld(true); h.bones[f + '-tip'].getWorldPosition(tip);
-      return Math.abs(tip.z - TW.z) + 1.3 * Math.abs(tip.y - TW.y) + Math.abs(tip.x - TW.x) * .3 + s * .012 * (Math.abs(m - (.15 + .35 * c)) + .3 * Math.abs(c - .45)); };
-    h.cc = h.cc || []; let bm = h.cc[i] ? h.cc[i][0] : .25, bc = h.cc[i] ? h.cc[i][1] : .45, be = cost(bm, bc);
-    for (let m = -.4; m <= 1.0001; m += .2) for (let c = 0; c <= 1.2001; c += .2) { const e = cost(m, c); if (e < be) { be = e; bm = m; bc = c; } }
-    for (const st of [.1, .05, .025]) for (const [dm, dc] of [[st, 0], [-st, 0], [0, st], [0, -st]]) { const m = bm + dm, c = bc + dc; if (c < 0 || c > 1.3 || m < -.5 || m > 1.1) continue; const e = cost(m, c); if (e < be) { be = e; bm = m; bc = c; } }
-    h.cc[i] = [bm, bc]; set(bm, bc); const bc2 = bc;
-    (h.dbgS = h.dbgS || {})[i] = { c: +bc2.toFixed(2), m: +bm.toFixed(2), T: TW.toArray().map(Math.round), tip: tip.toArray().map(Math.round), P0: h.root.localToWorld(P0.clone()).toArray().map(Math.round) };
-  });
-  /* thumb: the same reach as before, onto its key */
-  { const names = ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal'], T = toLocal(new THREE.Vector3(d.tips[0][0], pr[0] ? 0 : s * .012, d.tips[0][1]));
-    const Q = names.map(nm => rest[nm].q.clone()), P = names.map(nm => rest[nm].p.clone()), tipR = rest['thumb-tip'].p.clone();
-    const offs = [P[1].clone().sub(P[0]), P[2].clone().sub(P[1]), tipR.clone().sub(P[2])].map((o, j) => o.applyQuaternion(rest[names[j]].q.clone().invert()));
-    const fk = () => { const pts = [P[0].clone()]; for (let j = 0; j < 3; j++) pts.push(pts[j].clone().add(offs[j].clone().applyQuaternion(Q[j]))); return pts; };
-    const lim = [1.4, 1.0, .8];
-    for (let it = 0; it < 12; it++) for (let j = 0; j < 3; j++) { const pts = fk(), e = pts[3].clone().sub(pts[j]).normalize(), t = T.clone().sub(pts[j]).normalize();
-      const r = new THREE.Quaternion().setFromUnitVectors(e, t); const ang = 2 * Math.acos(Math.min(1, Math.abs(r.w))); if (ang > .25) r.slerp(new THREE.Quaternion(), 1 - .25 / ang);
-      for (let k = j; k < 3; k++) Q[k].premultiply(r);
-      for (let k = 0; k < 3; k++) { const dq = Q[k].clone().multiply(rest[names[k]].q.clone().invert()); const a2 = 2 * Math.acos(Math.min(1, Math.abs(dq.w))); if (a2 > lim[k]) { dq.slerp(new THREE.Quaternion(), 1 - lim[k] / a2); Q[k].copy(dq.multiply(rest[names[k]].q)); } } }
-    setChainWorld(h, names, Q); }
-}
-function stageCam(snap) {
-  const g = G, c = ST.cam; if (!c || !ST.L) return;
-  /* where the hands are: the camera glides to keep them in the middle */
-  const hs = Object.values(TOONS).filter(t => t.root.visible && t.px != null); let tx = hs.length ? hs.reduce((a, t) => a + t.px, 0) / hs.length : null;
-  if (tx == null) { const lit = Object.keys(ST.lit).map(m => ST.keys[m]).filter(Boolean); if (lit.length) tx = lit.reduce((a, k) => a + k.position.x, 0) / lit.length; }
-  if (tx != null) { const half = ST.win / 2; tx = Math.max(half, Math.min(g.W - half, tx)); ST.cx = snap ? tx : ST.cx + (tx - ST.cx) * .06; }
-  const zf = g.HP + g.KH, al = 72 * Math.PI / 180, t = Math.tan(c.fov * Math.PI / 360), yf = -1 + 2 * (ST.bot + g.kw * .2) / ST.H;
-  const Df = ST.win / (2 * t * c.aspect), Vf = yf * Df * t, e = Df * Math.cos(al) + Vf * Math.sin(al), hh = Df * Math.sin(al) - Vf * Math.cos(al);
-  c.position.set(ST.cx, hh, zf + e); c.up.set(0, 1, 0); c.lookAt(ST.cx, hh - Math.sin(al), zf + e - Math.cos(al)); c.updateMatrixWorld(true);
-}
-function stageFrame() {
-  stageCam(false);
-  if (!ST.L) return; const { HP, kw } = ST.L, lane = ST.laneLen, LOOK = 3.2, v = lane / LOOK, now = ST.clock ? ST.clock() : 0; let n = 0;
-  for (const e of ST.notes) { const a = e.t - now, b = e.t + e.d - now; if (b < 0 || a > LOOK) continue; const k = ST.keys[e.m]; if (!k) continue;
-    const zf = HP - Math.max(0, a) * v, zb = HP - Math.min(LOOK, b) * v, len = Math.max(kw * .2, zf - zb), w = (k.userData.b ? k.geometry.parameters.width : k.geometry.parameters.width) * .78;
-    const m = noteMesh(n++); m.visible = true; m.material.color.set(e.c); m.scale.set(w, kw * .38, len); m.position.set(k.position.x, kw * .2, zf - len / 2); }
-  for (let i = n; i < ST.pool.length; i++) ST.pool[i].visible = false;
-}
-function stageResize(g) {
-  const L = ST.L; if (!L) return;
-  const lane = Math.round(L.lane != null ? L.lane : L.KH * 1.7), bot = Math.round(Math.max(g.kw * 3, g.KH * .55)), H = Math.round(lane + g.HP + g.KH + bot);
-  const sz = ['st', Math.round(g.W), H].join(','); if (sz === lastSz) return; lastSz = sz;
-  canvas.style.top = (-lane) + 'px'; canvas.style.width = g.W + 'px'; canvas.style.height = H + 'px'; renderer.setSize(g.W, H, false);
-  if (!ST.cam) ST.cam = new THREE.PerspectiveCamera(26, 1, 1, 40000);
-  const c = ST.cam; c.aspect = g.W / H; c.updateProjectionMatrix(); ST.H = H; ST.bot = bot;
-  /* like Pianofy: seen almost from straight above, from the player's side; the camera shows about four octaves and follows the hands */
-  ST.win = Math.min(g.W, g.kw * 31); if (ST.cx == null) ST.cx = g.W / 2; stageCam(true);
-  const zf = g.HP + g.KH;
-  key.position.set(g.W * .35, g.kw * 30, zf); key.target.position.set(g.W / 2, 0, zf - g.KH);
-  const sc = key.shadow.camera; sc.left = -g.W * .7; sc.right = g.W * .7; sc.top = H * 2; sc.bottom = -H * 2; sc.near = 1; sc.far = g.kw * 120; sc.updateProjectionMatrix();
-}
+export function render() { nR++; if (ready && canvas.style.display !== 'none') renderer.render(scene, cam); }
 export function _plain() { Object.values(hands).forEach(h => { h.mat.map = null; h.mat.color.set('#d09070'); h.mat.needsUpdate = true; }); }
-export function _st() { const c = ST.cam; if (!c || !ST.L) return { on: ST.on, L: !!ST.L }; const p = new THREE.Vector3(ST.L.W / 2, 0, ST.L.HP + ST.L.KH).project(c), q = new THREE.Vector3(ST.L.W / 2, 0, ST.L.HP).project(c);
-  return { on: ST.on, cam: c.position.toArray().map(Math.round), front: [p.x, p.y].map(v => +v.toFixed(2)), back: [q.x, q.y].map(v => +v.toFixed(2)), cs: canvas.style.cssText, keys: Object.keys(ST.keys).length, grp: ST.grp && ST.grp.visible }; }

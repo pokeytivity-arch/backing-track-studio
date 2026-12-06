@@ -14,8 +14,6 @@ const TONES=[
 const TIPC=['#4c7cf0','#f2c14e','#ec4f7a','#5cd46e','#9a63ee'];   /* finger 1–5 */
 const SKINM=[ '1.06 0 0 0 .03  0 1.09 0 0 .04  0 0 1.12 0 .05  0 0 0 1 0', '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0', '.84 0 0 0 0  0 .74 0 0 0  0 0 .64 0 0  0 0 0 1 0', '.6 0 0 0 0  0 .47 0 0 0  0 0 .38 0 0  0 0 0 1 0', '.4 0 0 0 0  0 .3 0 0 0  0 0 .24 0 0  0 0 0 1 0', '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0' ]; let skinM=null;
 let skin=5; try{ if(!localStorage.getItem('ps-skin2')){ localStorage.setItem('ps-skin2','1'); localStorage.setItem('ps-skin','5'); } const r=localStorage.getItem('ps-skin'), v=r===null?-1:+r; if(v>=0&&v<TONES.length) skin=v; }catch(_){}
-/* the hand's posture (Pianofy-like): fingers long and nearly straight, reaching in towards the black keys; knuckles low and well back */
-const PF={wd:.64,cw:.64,kn:.1,kc:.15,ay:.018};
 const LMAX=[1.6,2.0,2.2,2.0,1.55];       /* reach from the knuckle to the fingertip, in key widths, when the finger is playing (a resting finger is curled, so it looks shorter from above) */
 const KY=[0,-.08,.08,-.08,-.3];                 /* knuckle arch: the middle knuckle sits furthest forward, the little finger's furthest back */            /* finger lengths in key widths, thumb first */
 const SLOT=[-2.5,-1.5,-0.5,0.5,1.5];           /* where each finger sits over the keys (right hand; the left hand is mirrored) */
@@ -30,37 +28,8 @@ let mode='3d';   /* only the 3D hands are offered now; the photo and drawn hands
 let real=mode!=='drawn';
 /* 3D hands (hand3d.js): loaded only when chosen */
 let P3=null, p3skin=null;
-/* the stage (Pianofy-style): a 3D keyboard seen at an angle with the notes coming down to the keys. On unless he switches it off. */
-let stg=true; try{ const v=localStorage.getItem('ps-stage'); stg=v===null?!document.documentElement.classList.contains('m-ph')&&!(Math.min(screen.width,screen.height)<=500&&matchMedia('(pointer:coarse)').matches):v!=='0'; }catch(_){}   /* a phone starts with the flat keyboard (the 3D view needs more room); the button switches */
-/* the notes' timeline: practice gives the notes it is about to play (seconds from the start) and keeps the clock in step with the music */
-const PSTL={list:[],t0:0,pz:0,raf:0,
-  set(list){ this.list=list||[]; this.t0=performance.now()/1000; this.pz=0; if(P3&&P3.stageNotes) P3.stageNotes(this.list,()=>this.now()); this.loop(); },
-  at(t){ this.t0=(this.pz||performance.now()/1000)-t; },
-  now(){ return (this.pz||performance.now()/1000)-this.t0; },
-  pause(b){ const n=performance.now()/1000; if(b){ if(!this.pz) this.pz=n; } else if(this.pz){ this.t0+=n-this.pz; this.pz=0; this.loop(); } },
-  clear(){ this.list=[]; if(P3&&P3.stageNotes) P3.stageNotes([],null); if(P3&&P3.stageOn&&P3.stageOn()) P3.render(); },
-  loop(){ if(this.raf) return; const f=()=>{ this.raf=0; if(!this.list.length||this.pz) return; if(P3&&P3.stageOn&&P3.stageOn()&&!raf) P3.render(); this.raf=requestAnimationFrame(f); }; this.raf=requestAnimationFrame(f); } };
-window.PSTL=PSTL;
-/* hand the 3D stage the keyboard as it is drawn: every key's place and size, and which keys are lit (in the colour of the finger playing them) */
-/* the notes' lane above the keys: tall where there is room; on a phone only as tall as the Keyboard section allows, so the keys stay in view */
-function laneH(KH){ const want=Math.round(KH*1.7); if(!document.documentElement.classList.contains('m-ph')||!host) return want;
-  const pn=host.closest('.ep')||host.parentElement; if(!pn) return want; const pr=pn.getBoundingClientRect(), hr=host.getBoundingClientRect(), pad=parseFloat(host.style.paddingTop)||0;
-  const room=Math.floor(pr.bottom-(hr.top+pad)-(geo.HP+KH)-30+(pad?0:0)); return Math.max(0,Math.min(want,room+pad-pad)); }
-function stageSync(kb){
-  const sv=kb&&kb.firstElementChild; if(!P3||!P3.stage) return;
-  const want=stg&&on&&!!sv; if(sv) sv.style.opacity=want?'0':'';
-  if(ctrl){ ctrl.style.top=want?'6px':''; ctrl.style.bottom=want?'auto':'2px'; ctrl.style.left=want?'8px':''; ctrl.style.right=want?'auto':'4px'; }
-  /* on the stage the hand is drawn bigger, so the knuckles sit further back from the fingertips; room below the keys for the hands */
-  if(want){ PF.kn=.175; PF.kc=.19; PF.ay=.05; } else { PF.kn=.1; PF.kc=.15; PF.ay=.018; }
-  host.style.marginBottom=want?Math.round(Math.max(geo.kw*3,geo.kbH*.55))+'px':'';
-  if(!want){ P3.stage(false); return; }
-  const vb=sv.viewBox.baseVal, k=geo.W/((vb&&vb.width)||1), keys=[], lit={};
-  sv.querySelectorAll('rect[data-m]').forEach(r=>{ const w=+r.getAttribute('width'), m=+r.dataset.m; keys.push({m,x:(+r.getAttribute('x'))*k,w:w*k,b:w<12});
-    const f=(r.getAttribute('fill')||'').toLowerCase(); if(f&&f!=='#fff'&&f!=='#222'&&!r.getAttribute('data-dim')) lit[m]=f; });
-  P3.stageLayout({keys,W:geo.W,HP:geo.HP,KH:geo.kbH,kw:geo.kw,lane:parseFloat(host.style.paddingTop)||0}); P3.stage(true); P3.stageLit(lit); P3.stageNotes(PSTL.list,()=>PSTL.now());
-}
 function g3(){ return {W:geo.W,kw:geo.kw,KH:geo.kbH,HP:geo.HP}; }
-function load3d(){ if(P3||!host) return; import('./hand3d.js?v=49').then(m=>m.init(host._hw).then(()=>{ P3=m; if(lastA) sync(...lastA); m.resize(g3()); m.show(mode==='3d'); window.addEventListener('ps3d-tex',()=>{ last=0; if(!raf) raf=requestAnimationFrame(tick); }); last=0; if(!raf) raf=requestAnimationFrame(tick); })).catch(e=>{ console.warn('3D hands unavailable',e); if(mode==='3d'){ mode='real'; real=true; } }); }
+function load3d(){ if(P3||!host) return; import('./hand3d.js?v=28').then(m=>m.init(host._hw).then(()=>{ P3=m; m.resize(g3()); m.show(mode==='3d'); window.addEventListener('ps3d-tex',()=>{ last=0; if(!raf) raf=requestAnimationFrame(tick); }); last=0; if(!raf) raf=requestAnimationFrame(tick); })).catch(e=>{ console.warn('3D hands unavailable',e); if(mode==='3d'){ mode='real'; real=true; } }); }
 /* chords: a hand of its own, separate from the scale hand. Every chord finger lands on its key (black keys near their front end, and when
    the chord uses black keys the white-key fingers play further in, between them), the fingers the chord doesn't use wait just above
    their keys, the knuckles sit across the chord and the hand sits back just far enough that every finger reaches down onto its key. */
@@ -71,7 +40,7 @@ function pose3c(h){
      the fingers press as their notes sound and lift (over their own keys) when they stop. Fingers with no note in the chord rest in the hand's natural shape. */
   const isW=q=>[0,2,4,5,7,9,11].includes(((q%12)+12)%12), deep=own.some(f=>pos[f]!=null&&!isW(pos[f])), tb=own.includes(1)&&pos[1]!=null&&!isW(pos[1]);
   /* a thumb on a black key brings the whole hand in: the other fingers play their white keys far in, between the black keys */
-  const dep=(f,m)=>{ const w=isW(m); if(f===1) return w?(deep?kbH*.74:kbH*.84):kbH*.5; return w?(tb?kbH*.56:deep?kbH*.66:kbH*PF.cw):kbH*.5; };
+  const dep=(f,m)=>{ const w=isW(m); if(f===1) return w?(deep?kbH*.74:kbH*.84):kbH*.5; return w?(tb?kbH*.56:deep?kbH*.66:kbH*.8):kbH*.5; };
   const KN=[-2.3,-1.28,-.43,.43,1.2];
   const cf=[1,2,3,4].filter(i=>own.includes(i+1)&&pos[i+1]!=null), cd=cf.map(i=>dep(i+1,pos[i+1])), avg=cd.length?cd.reduce((a,b)=>a+b,0)/cd.length:kbH*.8;
   /* across the keys: from the chord fingers' keys (the thumb, if it is in the chord, pulls the hand towards it) */
@@ -82,7 +51,7 @@ function pose3c(h){
     if(!cf.length) ax=tx; else if(gap>6&&(ax-tx)*dir>0) ax=tb?ax*.3+tx*.7:ax*.55+tx*.45; }
   /* how far back the knuckles sit: every chord finger keeps room to curve down onto its key; the thumb draws the hand in only as far as that allows */
   const mx=cd.length?Math.max(...cd):avg, mn=cd.length?Math.min(...cd):avg, lo=mx+(tb?.026:.032)*s;
-  let az=Math.max(lo,Math.min(mx+PF.kc*s,mn+(PF.kc+.02)*s)); if(own.includes(1)&&pos[1]!=null) az=Math.max(lo,Math.min(az,dep(1,pos[1])+.036*s));
+  let az=Math.max(lo,Math.min(mx+.046*s,mn+.066*s)); if(own.includes(1)&&pos[1]!=null) az=Math.max(lo,Math.min(az,dep(1,pos[1])+.036*s));
   if(!h.cd) h.cd=[0,0,0,0,0]; let moving=false; const want=[], xs=[];
   for(let i=0;i<5;i++){ const inC=own.includes(i+1)&&pos[i+1]!=null;
     if(inC){ want.push(dep(i+1,pos[i+1])); xs.push(h.fx[i]); }
@@ -96,7 +65,7 @@ function pose3c(h){
   h.caz=h.caz==null?az:h.caz+(az-h.caz)*.25; if(Math.abs(az-h.caz)>.4) moving=true; az=h.caz;
   h.cax=h.cax==null?ax:h.cax+(ax-h.cax)*.35; if(Math.abs(ax-h.cax)>.4) moving=true; ax=h.cax;
   if(moving){ last=0; if(!raf) raf=requestAnimationFrame(tick); }
-  P3.pose({side:h.side,open:true,on:true,f:0,thr:null,threst:false,thx:null,ax,ay:PF.ay*s,az,th:0,tips,yl,pr:[1,2,3,4,5].map(f=>pr.includes(f))});
+  P3.pose({side:h.side,open:true,on:true,f:0,thr:null,threst:false,thx:null,ax,ay:.028*s,az,th:0,tips,yl});
 }
 function pose3(h){
   if(h.press) return pose3c(h);
@@ -104,7 +73,7 @@ function pose3(h){
   if(p3skin!==skin){ P3.setSkin(skin); p3skin=skin; }
   const tips=[]; for(let i=0;i<5;i++){ const sy=SY(h.fy[i]), play=h.press?h.press.includes(i+1):i===hf-1, blk=sy<kbH*.6;
     tips.push([h.fx[i],sy,(blk?.011*s:0)+(play?0:.008*s)]); }
-  const chord=!!h.press; let az=0; for(let i=1;i<5;i++) az+=tips[i][1]; az/=4; az+=(chord?.05:PF.kn)*s;
+  const chord=!!h.press; let az=0; for(let i=1;i<5;i++) az+=tips[i][1]; az/=4; az+=(chord?.05:.062)*s;
   /* the thumb hangs free, out to its side and a little lifted, unless it is playing or passing under */
   /* a thumb that isn't playing: in a hand position it rests over its own key, lifted a little and straight; with no position it hangs out to its side */
   if(hf!==1&&h.c<.3&&!(h.press&&h.press.includes(1))){ if(h.pos&&h.pos[1]!=null) tips[0]=[h.fx[0],Math.min(kbH-kw*.2,tips[0][1]),.014*s]; else tips[0]=[tips[1][0]-dir*kw*1.25,az-.034*s,.02*s]; }
@@ -119,7 +88,7 @@ function pose3(h){
   /* in a chord the hand opens to its span: it sits across the whole chord, a little towards the thumb when the thumb has far to reach */
   let axc=h.x+h.ax3; if(chord){ const span=Math.abs(tips[4][0]-tips[0][0])/kw; axc=(tips[0][0]+tips[4][0])/2+dir*kw*(span>6?.1:.45); }
   const thRest=hf!==1&&h.c<.3&&!(h.press&&h.press.includes(1))&&!!(h.pos&&h.pos[1]!=null);
-  P3.pose({side:h.side,open:chord,on:true,f:hf,thr:[kbH*.66,kbH-kw*.25],threst:thRest,thx:h.pos&&h.pos[1]!=null?h.fx[0]:null,ax:axc,ay:PF.ay*s,az,th:-dir*.25*h.c,tips,pr:[1,2,3,4,5].map(f=>h.press?h.press.includes(f):f===hf)});
+  P3.pose({side:h.side,open:chord,on:true,f:hf,thr:[kbH*.66,kbH-kw*.25],threst:thRest,thx:h.pos&&h.pos[1]!=null?h.fx[0]:null,ax:axc,ay:.03*s,az,th:-dir*.25*h.c,tips});
 }
 let paused=false, ro=null, lastA=null, defs=null, gp=null, gs=[], host=null, svg=null, skinBox=null, raf=0, last=0, geo={kw:20,HP:56,kbH:80,W:600,xOf:()=>0,yOf:()=>0}; const H={};
 const el=(p,tag,a)=>{ const e=document.createElementNS(NS,tag); for(const k in a) e.setAttribute(k,a[k]); p.appendChild(e); return e; };
@@ -158,9 +127,7 @@ function mount(h0){
   TONES.forEach((t,i)=>{ const b=document.createElement('button'); b.type='button'; b.title=t.n+' skin'; b.setAttribute('aria-label',t.n+' skin tone'); b.style.cssText='width:18px;height:18px;min-height:18px;padding:0;border-radius:50%;border:2px solid '+(i===skin?'#fff':'rgba(255,255,255,.25)')+';background:'+(t.tips?'conic-gradient('+TIPC.concat(TIPC[0]).join(',')+')':t.s)+';cursor:pointer'; b.onclick=()=>{ skin=i; try{ localStorage.setItem('ps-skin',String(i)); }catch(_){} [...sw.children].forEach((x,j)=>{ x.style.borderColor=j===i?'#fff':'rgba(255,255,255,.25)'; }); if(!raf){ last=0; raf=requestAnimationFrame(tick); } if(onChange) onChange(); }; sw.appendChild(b); });
   const rb=document.createElement('button'); rb.type='button'; rb.style.cssText=btn.style.cssText; const LBL={real:'Realistic','3d':'3D',drawn:'Drawn'}, NX={real:'3d','3d':'drawn',drawn:'real'}; const rl=()=>{ rb.textContent=LBL[mode]; rb.title='Switch to '+LBL[NX[mode]]+' hands'; }; rl();
   rb.onclick=()=>{ mode=NX[mode]; real=mode!=='drawn'; if(mode==='3d') load3d(); try{ localStorage.setItem('ps-hmode',mode); localStorage.setItem('ps-hreal',real?'1':'0'); }catch(_){} rl(); kick(); };
-  const vb2=document.createElement('button'); vb2.type='button'; vb2.style.cssText=btn.style.cssText; const vl=()=>{ vb2.textContent=stg?'3D view':'Flat view'; vb2.title=stg?'Show the flat keyboard':'Show the 3D keyboard with the notes coming down'; }; vl();
-  vb2.onclick=()=>{ stg=!stg; try{ localStorage.setItem('ps-stage',stg?'1':'0'); }catch(_){} vl(); if(lastA) sync(...lastA); if(onChange) onChange(); };
-  ctrl.append(sw,vb2,btn); void rb; host.appendChild(ctrl);
+  ctrl.append(sw,btn); void rb; host.appendChild(ctrl);
 }
 function layout(kb){
   const sv=kb&&kb.firstElementChild, W=(sv&&sv.clientWidth)||kb.offsetWidth, KH=(sv&&sv.clientHeight)||kb.offsetHeight; if(!W||!KH) return false;
@@ -171,8 +138,8 @@ function layout(kb){
      Fingertips rest on the keys and every finger segment stays within the keyboard; only the back of the hand reaches below it. */
   geo={kw,lk,HP,kbH:KH,W,xOf:m=>{ const pc=((m%12)+12)%12, white=wh.includes(pc); let n=0; if(m>=lo){ for(let q=lo;q<m;q++) if(wh.includes(((q%12)+12)%12)) n++; } else { for(let q=m;q<lo;q++) if(wh.includes(((q%12)+12)%12)) n--; } const u=white?1+(n+.5)*14:1+n*14; return u/Wv*W; },
         yOf:m=>wh.includes(((m%12)+12)%12)?HP+KH*0.22:HP+KH*0.62};  /* white notes are played low on the wide part, leaving room for the key labels above */
-  host.style.paddingTop=(stg&&on&&P3)?laneH(KH)+'px':''; host.style.paddingBottom='24px'; set(svg,{width:W,height:HP+KH,viewBox:'0 0 '+W+' '+(HP+KH)}); host._hw.style.height=(HP+KH)+'px'; host._hw.style.display=on?'':'none';
-  sw.style.display=on?'flex':'none'; btn.textContent='Hands'; btn.title=on?'Hide the hands':'Show the hands'; btn.setAttribute('aria-pressed',String(on)); btn.style.background=on?'#e9c46a':''; btn.style.color=on?'#1b1405':''; btn.style.borderColor=on?'#e9c46a':''; ctrl.hidden=false; if(P3) P3.resize(g3()); stageSync(kb); return true;
+  host.style.paddingTop=''; host.style.paddingBottom='24px'; set(svg,{width:W,height:HP+KH,viewBox:'0 0 '+W+' '+(HP+KH)}); host._hw.style.height=(HP+KH)+'px'; host._hw.style.display=on?'':'none';
+  sw.style.display=on?'flex':'none'; btn.textContent='Hands'; btn.title=on?'Hide the hands':'Show the hands'; btn.setAttribute('aria-pressed',String(on)); btn.style.background=on?'#e9c46a':''; btn.style.color=on?'#1b1405':''; btn.style.borderColor=on?'#e9c46a':''; ctrl.hidden=false; if(P3) P3.resize(g3()); return true;
 }
 /* Crossing pose. Phase one (thumb under): after finger k (2 to 4) the thumb travels under the palm and lands between finger k and the next one
    (for 3 that is between the middle and ring fingers) while finger k stays where it is. Phase two (fingers over the thumb or the hand moving on):
@@ -193,7 +160,7 @@ function target(h,m,f,pos){
   if(k) h.k=k; h.cT=k?1:0;
   h.fast=h.side==='rh'&&!!k;   /* right hand crossing: the thumb goes under and the fingers move over as fast as they can */
   /* in a black-key position (two or more of fingers 2-5 on black keys) the hand moves forward and white notes are played further in, between the black keys */
-  const isW=q=>[0,2,4,5,7,9,11].includes(((q%12)+12)%12), deep=!!pos&&[2,3,4,5].filter(q=>pos[q]!=null&&!isW(pos[q])).length>=2, yF=q=>h.press&&!isW(q)?geo.HP+geo.kbH*.47:deep&&isW(q)?geo.HP+geo.kbH*.45:yOf(q), yG=(q,i)=>i>0&&isW(q)&&!deep?geo.HP+geo.kbH*PF.wd:yF(q);   /* chords only: black keys are played near their front end */
+  const isW=q=>[0,2,4,5,7,9,11].includes(((q%12)+12)%12), deep=!!pos&&[2,3,4,5].filter(q=>pos[q]!=null&&!isW(pos[q])).length>=2, yF=q=>h.press&&!isW(q)?geo.HP+geo.kbH*.47:deep&&isW(q)?geo.HP+geo.kbH*.45:yOf(q);   /* chords only: black keys are played near their front end */
   const slot=k?sx(k,fi):SLOT[fi]; let fullX=xOf(m)-slot*dir*kw; let fullY=yF(m)-1.95*lk*.94+kw*.15;
   /* in a hand position the hand sits over its keys: placed from where fingers 2 to 5 belong */
   if(pos&&!k){ let a=0,n=0,yy=0; for(let q=2;q<=5;q++) if(pos[q]!=null){ a+=xOf(pos[q])-SLOT[q-1]*dir*kw; yy+=yF(pos[q]); n++; } if(n){ fullX=a/n; fullY=yy/n-1.95*lk*.94+kw*.15; } }
@@ -203,19 +170,19 @@ function target(h,m,f,pos){
   h.on=true; h.f=f;
   const by=h.ty-kw*.15, phase2=h.pf===1&&f!==1&&!k&&h.init; if(h.side==='rh'&&phase2) h.fast=true;
   for(let i=0;i<5;i++){
-    if(i!==fi&&pos&&h.press&&h.press.includes(i+1)&&pos[i+1]!=null){ const p=pos[i+1]; h.ftx[i]=xOf(p)+(i===0?dir*kw*.38:0); h.fty[i]=i===0?Math.max(geo.HP+kw*.3,yF(p)-kw*.45):yG(p,i)-kw*.1; continue; }
-    if(i===fi){ h.ftx[i]=xOf(m)+(i===0?dir*kw*.38:0); h.fty[i]=i===0?Math.max(geo.HP+kw*.3,yF(m)-kw*.45):yG(m,i)-kw*.1; }   /* thumb plays on its side, fingers on their tips */
+    if(i!==fi&&pos&&h.press&&h.press.includes(i+1)&&pos[i+1]!=null){ const p=pos[i+1]; h.ftx[i]=xOf(p)+(i===0?dir*kw*.38:0); h.fty[i]=i===0?Math.max(geo.HP+kw*.3,yF(p)-kw*.45):yF(p)-kw*.1; continue; }
+    if(i===fi){ h.ftx[i]=xOf(m)+(i===0?dir*kw*.38:0); h.fty[i]=i===0?Math.max(geo.HP+kw*.3,yF(m)-kw*.45):yF(m)-kw*.1; }   /* thumb plays on its side, fingers on their tips */
     else if(i===0){ if(!over||!h.init){ if(!phase2||!h.init) h.ftx[0]=h.tx+(k?sx(h.k,0):SLOT[0])*dir*kw; h.fty[0]=h.ty+.3*lk; } }
     else { h.ftx[i]=h.tx+(SLOT[i]+(sx(h.k,i)-SLOT[i])*h.cT)*dir*kw; h.fty[i]=by+KY[i]*lk+.8*LMAX[i]*lk-kw*.1; }
     /* in a hand position every other finger waits just above its own key */
-    if(pos&&!k&&i!==fi&&pos[i+1]!=null&&!(h.press&&h.press.includes(i+1))){ const p=pos[i+1]; h.ftx[i]=xOf(p)+(i===0?dir*kw*.38:0); h.fty[i]=(i===0?Math.max(geo.HP+kw*.3,yF(p)-kw*.45):yG(p,i)-kw*.1)-kw*.12; }
+    if(pos&&!k&&i!==fi&&pos[i+1]!=null&&!(h.press&&h.press.includes(i+1))){ const p=pos[i+1]; h.ftx[i]=xOf(p)+(i===0?dir*kw*.38:0); h.fty[i]=(i===0?Math.max(geo.HP+kw*.3,yF(p)-kw*.45):yF(p)-kw*.1)-kw*.12; }
   }
   if(!h.init){ h.init=true; h.x=h.tx; h.py=h.ty; h.c=h.cT; for(let i=0;i<5;i++){ h.fx[i]=h.ftx[i]; h.fy[i]=h.fty[i]; } }
 }
 /* avail: this scale has a fingering to show. s: the step being shown (or none). Hands are only ever drawn in the Scale room. */
 function sync(kb,avail,s,cb){
   if(cb) onChange=cb; lastA=[kb,avail,s,cb];
-  if(!avail||!kb){ if(svg){ ['rh','lh'].forEach(k=>{ H[k].on=false; H[k].init=false; set(H[k].g,{display:'none'}); }); host.style.paddingTop=''; host.style.paddingBottom='24px'; ctrl.hidden=true; host.style.marginBottom=''; if(P3&&P3.stage) P3.stage(false); if(kb&&kb.firstElementChild) kb.firstElementChild.style.opacity='';   /* the keyboard keeps its size with or without hands, so nothing below it moves */ } return; }
+  if(!avail||!kb){ if(svg){ ['rh','lh'].forEach(k=>{ H[k].on=false; H[k].init=false; set(H[k].g,{display:'none'}); }); host.style.paddingTop=''; host.style.paddingBottom='24px'; ctrl.hidden=true;   /* the keyboard keeps its size with or without hands, so nothing below it moves */ } return; }
   if(!host){ const w=kb.parentNode; if(!w) return; mount(w); }
   if(!layout(kb)) return;
   if(!ro&&window.ResizeObserver){ ro=new ResizeObserver(()=>{ if(lastA&&lastA[0]&&lastA[0].isConnected&&host) sync(...lastA); }); }
@@ -376,5 +343,5 @@ function thumbsUp(ms){ if(mode!=='3d'||!P3) return; const end=performance.now()+
 function crack(){ if(mode!=='3d'||!P3) return; const t0=performance.now(); window.__crack=t0; const loop=()=>{ last=0; if(!raf) raf=requestAnimationFrame(tick); if(performance.now()<t0+2550) setTimeout(loop,30); }; loop(); }
 /* Play: stop any thumbs up or knuckle crack at once and go back to the keys */
 function abort(){ window.__thumbsUp=0; window.__crack=0; last=0; if(mode==='3d'&&P3&&!raf) raf=requestAnimationFrame(tick); }
-window.PSHANDS={_st:()=>P3&&P3._st&&P3._st(),PF,stage:()=>stg&&on&&!!P3,lead,pause,sync,thumbsUp,crack,abort,tones:TONES,isOn:()=>on,tipColours:()=>on&&TONES[skin]&&TONES[skin].tips?TIPC:null,dbg:()=>P3&&P3.dbg&&P3.dbg()};
+window.PSHANDS={lead,pause,sync,thumbsUp,crack,abort,tones:TONES,isOn:()=>on,tipColours:()=>on&&TONES[skin]&&TONES[skin].tips?TIPC:null,dbg:()=>P3&&P3.dbg&&P3.dbg()};
 })();

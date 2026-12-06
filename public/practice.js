@@ -153,13 +153,7 @@ let hCelebT=0; const hAbort=()=>{ clearTimeout(hCelebT); try{ if(window.PSHANDS&
 let doneOnce=false; const cheer=()=>{ doneOnce=false; try{ if(window.PSHANDS&&PSHANDS.thumbsUp) hCelebT=setTimeout(()=>PSHANDS.thumbsUp(2600),250); }catch(_){} };
 const playPause=()=>{ if(!playing){ playAll(); updPause(); return; } if(waitL) return; if(pauseFn) pauseFn(); };
 const killCh=()=>{ try{ chBus.forEach(b=>CLASS.clock.kill(b)); }catch(_){} chBus=[]; bassFO=null; chBeat=0; planNext=null; BPEND={}; lastEv=null; };
-/* the stage's notes: what is about to be played, each note in the colour of the finger that plays it (or its hand's colour) */
-const TL=()=>window.PSTL||null;
-function tlFm(st0){ let fm={}; if(!st0) return fm; if(kind==='scales'){ (st0.lh||[]).forEach(m=>{ if(st0.lfing) fm[m]=st0.lfing; }); (st0.rh||[]).forEach(m=>{ if(st0.fing) fm[m]=st0.fing; }); }
-  else if(typeof fingering==='function'){ try{ fm=Object.assign(fingering(st0.lh||[],st0.rh||[]),st0.lfm||{},st0.rfm||{}); }catch(_){} } return fm; }
-function tlCol(fm,m,left){ const TC=window.PSHANDS&&PSHANDS.tipColours&&PSHANDS.tipColours(), f=parseInt(fm[m],10); return TC&&f>=1&&f<=5?TC[f-1]:(left?'#1c7ed6':'#f76707'); }
-function tlStep(out,st0,T,d){ if(!st0) return; const fm=tlFm(st0); (st0.lh||[]).forEach(m=>out.push({m,t:T,d,c:tlCol(fm,m,true)})); (st0.rh||[]).forEach(m=>out.push({m,t:T,d,c:tlCol(fm,m,false)})); }
-const clr=()=>{ curDesc=false; killCh(); try{ if(TL()) TL().clear(); }catch(_){} timers.forEach(x=>{ if(x&&x.clear) x.clear(); else clearTimeout(x); }); timers=[]; playing=false; paused=false; waitL=false; pauseFn=null; try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(false); }catch(_){} updPause(); const lp=document.getElementById('prLearn'); if(lp) lp.hidden=true; const b=$('#prPlay'); if(b) b.textContent='▶ Play'; };
+const clr=()=>{ curDesc=false; killCh(); timers.forEach(x=>{ if(x&&x.clear) x.clear(); else clearTimeout(x); }); timers=[]; playing=false; paused=false; waitL=false; pauseFn=null; try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(false); }catch(_){} updPause(); const lp=document.getElementById('prLearn'); if(lp) lp.hidden=true; const b=$('#prPlay'); if(b) b.textContent='▶ Play'; };
 
 const css=document.createElement('style'); css.textContent=`
 #prRoom .p-leg{display:flex;gap:18px;align-items:center;font:700 13px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--stage-muted,#9aa6c0)}
@@ -572,23 +566,22 @@ function playRhythm(){
   C.ready().then(()=>{ if(!playing) return;
     const spb=60/st.bpm, AHEAD=0.6; rkill(); rbus=C.bus&&C.bus(); const myBus=()=>rbus;
     let base=C.now()+0.15+4*spb, k=0, cyc=0, beatK=-4, pausedAt=0, loop=null;   /* one bar of count-in */
-    if(TL()){ const out=[], nc=(st.loop||st.kc)?8:1; for(let c=0;c<nc;c++) ev.forEach(e=>{ const s0=steps[e.i], s1=e.desc&&s0&&s0.alt?s0.alt:s0; tlStep(out,s1,(4+c*beats+e.b)*spb,e.d*spb*.94); }); TL().set(out); TL().at(-.15); }
     const at=(beat,c)=>base+(c*beats+beat)*spb, live=new Set();
     const vis=(fn,ms)=>{ const id=setTimeout(()=>{ live.delete(id); fn(); },ms); live.add(id); };
     const pump=()=>{ if(!playing||paused) return; const hz=C.now()+AHEAD, b=myBus();
       while(at(beatK,cyc)<hz&&beatK<beats){ const t=at(beatK,cyc); C.click(t,((beatK%4)+4)%4===0,b); beatK++; }
       while(k<ev.length&&at(ev[k].b,cyc)<hz){ const e=ev[k], t=at(e.b,cyc), s0=steps[e.i], s=e.desc&&s0.alt?s0.alt:s0, k0=k; C.step(s,t,Math.max(.25,e.d*spb*1.15),b);
-        const tlAt=(4+cyc*beats+e.b)*spb; vis(()=>{ if(!playing||paused) return; if(TL()) TL().at(tlAt); cur=e.i; curDesc=e.desc; show(); tally(s);
+        vis(()=>{ if(!playing||paused) return; cur=e.i; curDesc=e.desc; show(); tally(s);
           const nx=ev[k0+1]; if(nx&&window.PSHANDS&&PSHANDS.lead){ const c=curS(), n0=steps[nx.i], ns=nx.desc&&n0.alt?n0.alt:n0; if(c&&ns&&((c.lfing==='1'&&ns.lfing&&ns.lfing!=='1')||(c.fing==='1'&&ns.fing&&ns.fing!=='1'&&+ns.fing>=2))) vis(()=>{ if(playing&&!paused) PSHANDS.lead(ns); },e.d*spb*450); } },Math.max(0,(t-C.now())*1000)); k++; }
       if(k>=ev.length&&beatK>=beats){ const due=st.kc&&KC.rep+1>=(st.reps||1)&&kcNextKey(true); if(due){ if(C.now()>at(beats,cyc)-0.02){ rkill(); repDone(); } return; } if(st.loop||st.kc){ doneOnce=true; KC.rep++; cyc++; k=0; beatK=0; } else if(C.now()>at(beats,cyc)-0.02){ rkill(); clr(); show(); cheer(); try{ if(window.PSPROG) PSPROG.mark(); }catch(_){} return; } } };
     loop=setInterval(pump,40); timers.push(loop); timers.push({clear:()=>{ live.forEach(clearTimeout); live.clear(); rkill(); }}); pump();
     pauseFn=()=>{ if(!playing) return;
-      if(!paused){ paused=true; if(TL()) TL().pause(true); pausedAt=C.now(); live.forEach(clearTimeout); live.clear(); rkill(); try{ if(window.PSHANDS&&PSHANDS.crack) hCelebT=setTimeout(()=>PSHANDS.crack(),120); }catch(_){}   /* silence what was already scheduled; the hands crack their knuckles */
+      if(!paused){ paused=true; pausedAt=C.now(); live.forEach(clearTimeout); live.clear(); rkill(); try{ if(window.PSHANDS&&PSHANDS.crack) hCelebT=setTimeout(()=>PSHANDS.crack(),120); }catch(_){}   /* silence what was already scheduled; the hands crack their knuckles */
         /* rewind to the first note and click that had not sounded yet */
         if(k===0&&beatK===0&&cyc>0&&at(beats-1,cyc-1)+spb>pausedAt){ cyc--; k=ev.length; beatK=beats; }
         while(k>0&&at(ev[k-1].b,cyc)>=pausedAt) k--; while(beatK>-4&&at(beatK-1,cyc)>=pausedAt) beatK--;
         try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(true); }catch(_){} }
-      else { paused=false; hAbort(); C.ready().then(()=>{ if(!playing||paused) return; base+=C.now()-pausedAt+0.05; if(TL()) TL().pause(false); rbus=C.bus&&C.bus(); try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(false); }catch(_){} pump(); }); }
+      else { paused=false; hAbort(); C.ready().then(()=>{ if(!playing||paused) return; base+=C.now()-pausedAt+0.05; rbus=C.bus&&C.bus(); try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(false); }catch(_){} pump(); }); }
       updPause(); }; });
   pauseFn=()=>{};
 }
@@ -614,23 +607,20 @@ function playAll(){
   const order=kind==='scales'?seq():(kind==='chords'&&st.cmode==='voice'&&!st.loop)?[cur>=0?cur:0]:[...Array(steps.length).keys()], gap0=(60/st.bpm)*(kind==='scales'?1:(steps.length>1?2:4))*1000;
   /* chords: each one lasts as many beats as the chord canvas gives it */ const gapOf=i=>kind==='chords'&&steps[i]&&steps[i].beats?steps[i].beats*60000/st.bpm:gap0;
   hAbort(); playing=true; doneOnce=false; let p=0, t0=0, rem=0; paused=false; waitL=false;
-  let tlT=0; if(TL()){ const out=[]; let T=0; const cyc=(st.loop||(kind==='scales'&&st.kc))?8:1;
-    for(let c=0;c<cyc;c++) order.forEach((i,k)=>{ const g=gapOf(i)/1000, desc=kind==='scales'&&k>0&&i<order[k-1], s0=steps[i], s1=desc&&s0&&s0.alt?s0.alt:s0; tlStep(out,s1,T,g*.94); T+=g; });
-    TL().set(out); TL().at(-.05); }
   const adv=()=>{ if(!playing||paused) return; p++; if(p>=order.length){ doneOnce=true; if(kind==='scales'&&repDone()) return; if(st.loop||(kind==='scales'&&st.kc)){ p=0; if(kind==='chords'&&steps.arp&&order.length>1){ const a=steps[order[0]], z=steps[order[order.length-1]]; if(a&&z&&String(a.rh)===String(z.rh)) p=1; } } else { clr(); try{ if(window.PSPROG) PSPROG.mark(); }catch(_){} cheer(); return; } } tick(); };
   const sched=ms=>{ rem=ms; t0=Date.now(); timers.push(setTimeout(adv,ms)); };
-  const go=()=>{ if(!playing) return; if(TL()){ TL().pause(false); TL().at(tlT); tlT+=gapOf(order[p])/1000; } cur=order[p]; curDesc=kind==='scales'&&p>0&&order[p]<order[p-1]; show(); tally(curS()); const gap=gapOf(order[p]); const nxi=order[p+1]!=null?order[p+1]:(st.loop?order[0]:null);
+  const go=()=>{ if(!playing) return; cur=order[p]; curDesc=kind==='scales'&&p>0&&order[p]<order[p-1]; show(); tally(curS()); const gap=gapOf(order[p]); const nxi=order[p+1]!=null?order[p+1]:(st.loop?order[0]:null);
     play1(curS(),gap/1000*(kind==='scales'?1.6:1.0),kind==='chords'&&nxi!=null?steps[nxi]:null); sched(gap);
     /* a finger that crosses over the thumb starts moving half way through the thumb's note, so you can see it travel before the next note sounds */
     if(kind==='scales'&&window.PSHANDS&&PSHANDS.lead&&order[p+1]!=null){ const c=curS(), ni=order[p+1], nx0=steps[ni], nx=(ni<order[p]&&nx0.alt)?nx0.alt:nx0;
       if(c&&nx&&((c.lfing==='1'&&nx.lfing&&nx.lfing!=='1')||(c.fing==='1'&&nx.fing&&nx.fing!=='1')&&+nx.fing>=2)) timers.push(setTimeout(()=>{ if(playing&&!paused&&!waitL) PSHANDS.lead(nx); },gap*.45)); } };
   const tick=()=>{ if(!playing) return;
-    if(kind==='scales'&&st.mode==='learn'&&p>0&&order[p]===order[p-1]+1){ const ln=learnLines(steps[order[p-1]],steps[order[p]]); if(ln.length){ if(TL()) TL().pause(true); waitL=true; updPause(); showLearn(ln,go); return; } }
+    if(kind==='scales'&&st.mode==='learn'&&p>0&&order[p]===order[p-1]+1){ const ln=learnLines(steps[order[p-1]],steps[order[p]]); if(ln.length){ waitL=true; updPause(); showLearn(ln,go); return; } }
     go(); };
   /* Pause keeps the place in the scale and freezes the hands; Resume carries on with the time that was left on the current note */
   pauseFn=()=>{ if(!playing||waitL) return;
-    if(!paused){ paused=true; if(TL()) TL().pause(true); if(kind==='chords') killCh(); timers.forEach(clearTimeout); timers=[]; rem=Math.max(0,rem-(Date.now()-t0)); try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(true); if(window.PSHANDS&&PSHANDS.crack) hCelebT=setTimeout(()=>PSHANDS.crack(),120); }catch(_){} }
-    else { paused=false; hAbort(); if(TL()) TL().pause(false); try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(false); }catch(_){} sched(rem); }
+    if(!paused){ paused=true; if(kind==='chords') killCh(); timers.forEach(clearTimeout); timers=[]; rem=Math.max(0,rem-(Date.now()-t0)); try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(true); if(window.PSHANDS&&PSHANDS.crack) hCelebT=setTimeout(()=>PSHANDS.crack(),120); }catch(_){} }
+    else { paused=false; hAbort(); try{ if(window.PSHANDS&&PSHANDS.pause) PSHANDS.pause(false); }catch(_){} sched(rem); }
     updPause(); };
   updPause();
   tick();
@@ -1556,8 +1546,6 @@ function syPlay(){ const T=syT(), list=syList(); if(!list.length){ $('#prMsg').t
     for(let b=0;b<P.total;b++) C.click(t0+b*spb,b%P.bpb===0,bus);
     const at=t=>Math.max(0,(t0+t*spb-C.now())*1000);
     steps=P.fr.map(f=>syStep(T,v,f));
-    if(TL()){ const out=[], fms=steps.map(tlFm); P.ev.forEach(e=>{ let fi=0; P.fr.forEach((f,i)=>{ if(f.t<=e.t+1e-6) fi=i; }); const fm=fms[fi]||{}; e.n.forEach(m=>out.push({m,t:e.t*spb,d:Math.max(.08,e.d*spb),c:tlCol(fm,m,e.h==='l')})); });
-      TL().set(out); TL().at(-(t0-C.now())); }
     P.fr.forEach((f,i)=>timers.push(setTimeout(()=>{ if(!playing) return; cur=i; drawKb(); },at(f.t))));
     for(let b=0;b<P.total;b++) timers.push(setTimeout(()=>{ if(!playing) return; syShow(T,v,'Bar '+(Math.floor(b/P.bpb)+1)+' of '+(P.total/P.bpb)+' · beat '+(b%P.bpb+1)+' · '+(P.words[b]||'')); ov.querySelectorAll('.p-bch[data-ch=Variations] .p-key').forEach((c,ci)=>c.classList.toggle('p-now',st.svar==='all'&&ci===list[qi])); },at(b)));
     const end=t0+P.total*spb;
