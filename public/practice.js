@@ -2025,3 +2025,5 @@ function prPanelMode(p,a){ const was=p.classList.contains(a==='det'?'float':'max
   setTimeout(()=>{ window.dispatchEvent(new Event('resize')); try{ if(p.id==='prKbP') show(); if(p.id==='prConP'&&!playing&&kind==='scales') render(); xrowPlace(); }catch(_){} },40); }
 window.PRACTICE={open,close,bg,openScale,openChords(txt,bpm){ st.cmode='canvas'; if(txt) st.chords=String(txt); if(bpm>=30&&bpm<=300) st.bpm=Math.round(bpm); save(); open('chords'); if(st.chords) loadChords(st.chords,true); },_t:{steps:()=>steps,load:t=>loadChords(t,true),inv:()=>loadInv(true),st:()=>st,keySure,progKey,riffFor,walkFing,fingering:(a,b)=>fingering(a,b),ch:()=>Object.assign({},BCH)}};
 })();
+/* a link straight into a Practice Arena room: ?room=scales, ?room=chords or ?room=styl */
+try{ const r=new URLSearchParams(location.search).get('room'); if(/^(scales|chords|styl)$/.test(r||'')) window.addEventListener('load',()=>setTimeout(()=>{ try{ if(window.SUITE) SUITE.go('hall'); PRACTICE.open(r); history.replaceState(null,'',location.pathname); }catch(_){} },1200)); }catch(_){}
